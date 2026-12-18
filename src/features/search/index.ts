@@ -23,7 +23,10 @@ import {
   registerToolWindow,
   searchCategories,
 } from "@/workbench/contributions";
-import { BookmarkPopupsOverlay } from "./bookmarks/BookmarkPopups";
+const BookmarkPopupsOverlay = lazyWhen(
+  () => useBookmarkPopups((s) => Boolean(s.chooser || s.list || s.editing || s.naming)),
+  () => import("./bookmarks/BookmarkPopups").then((m) => m.BookmarkPopupsOverlay),
+);
 import { bookmarkGutter } from "./bookmarks/gutter";
 import {
   fileBookmarksInList,

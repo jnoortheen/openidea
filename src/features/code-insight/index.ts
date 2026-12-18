@@ -17,13 +17,16 @@ import {
 import { getContext } from "@/platform/context";
 import { formatMessage, tx } from "@/platform/i18n";
 import { basename } from "@/platform/project";
-import { lazyComponent } from "@/ui";
+import { lazyComponent, lazyWhen } from "@/ui";
 import { showContextMenu } from "@/ui/Menu";
 import { clearProblems, installProblemsEvents, problemsReport, useProblems } from "./problemsStore";
 import { installProblemDecorations } from "./decorations";
 import { ProblemsTabs, ProblemsView, useProblemsHeaderMenu } from "./ProblemsView";
 import { UsagesTabs, UsagesView, canExportUsages, exportUsagesToTextFile, useUsagesHeaderMenu } from "./UsagesView";
-import { UsagesPopup } from "./UsagesPopup";
+const UsagesPopup = lazyWhen(
+  () => useUsagesPopup((s) => s.open),
+  () => import("./UsagesPopup").then((m) => m.UsagesPopup),
+);
 import {
   findUsages,
   recentUsageSearches,
@@ -32,6 +35,7 @@ import {
   resetUsages,
   showUsageResults,
   showUsagesPopup,
+  useUsagesPopup,
 } from "./usages";
 import { viewContext, type CaretContext } from "./ipc";
 const HierarchyView = lazyComponent<{ id: string }>(() => import("./HierarchyView").then((m) => m.HierarchyView));

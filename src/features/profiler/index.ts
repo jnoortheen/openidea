@@ -12,9 +12,14 @@ import {
   registerToolWindow,
   type EditorBanner,
 } from "@/workbench/contributions";
+import { lazyComponent } from "@/ui";
 import { isJfrPath, isSnapshotPath, openSnapshotFiles, showCpuProfiles } from "./cpuProfiles";
 import { profilerExecutor } from "./executor";
-import { ProfilerHeaderActions, ProfilerTabs, ProfilerView } from "./ProfilerView";
+const ProfilerView = lazyComponent<{ id: string }>(() => import("./ProfilerView").then((m) => m.ProfilerView));
+const ProfilerTabs = lazyComponent<{ id: string }>(() => import("./ProfilerView").then((m) => m.ProfilerTabs));
+const ProfilerHeaderActions = lazyComponent<{ id: string }>(() =>
+  import("./ProfilerView").then((m) => m.ProfilerHeaderActions),
+);
 import { resetProfiler } from "./store";
 
 // cProfile snapshots are binary: they open in the hex viewer, which shows no banners.

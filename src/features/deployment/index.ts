@@ -10,7 +10,7 @@ import { useProject } from "@/platform/project";
 import { isRemoteWindow, useRemote } from "@/platform/remote";
 import { isWebMode } from "@/platform/webBridge";
 import { workflowSettings } from "@/platform/workflowSettings";
-import { lazyComponent, type MenuItem } from "@/ui";
+import { lazyComponent, lazyWhen, type MenuItem } from "@/ui";
 import {
   provideRemoteHostService,
   registerMenuGroup,
@@ -19,7 +19,10 @@ import {
 } from "@/workbench/contributions";
 import { executeAction } from "@/platform/actions";
 import { autoUploadOn, registerDeploymentActions } from "./actions";
-import { DeploymentDialogs } from "./Dialogs";
+const DeploymentDialogs = lazyWhen(
+  () => useDeployment((s) => Boolean(s.sync || s.secret)),
+  () => import("./Dialogs").then((m) => m.DeploymentDialogs),
+);
 import { transferMenuEntries } from "./model";
 import { REMOTE_HOST_WINDOW, refreshIrohHosts, useDeployment } from "./store";
 import { installDeploymentEditorHost } from "./windowBridge";
