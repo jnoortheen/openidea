@@ -420,7 +420,7 @@ export class TerminalSession {
       cursorStyle: CURSOR[settings.cursorShape],
       cursorWidth: 2,
       cursorInactiveStyle: "outline",
-      scrollback: 10_000,
+      scrollback: 5_000,
       macOptionIsMeta: settings.optionAsMeta,
       macOptionClickForcesSelection: true,
       rightClickSelectsWord: false,

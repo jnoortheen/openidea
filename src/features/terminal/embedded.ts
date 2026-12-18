@@ -56,7 +56,7 @@ export function createEmbeddedTerminal(host: HTMLElement, opts: EmbeddedTerminal
     cursorBlink: settings.cursorBlink,
     cursorWidth: 2,
     cursorInactiveStyle: "outline",
-    scrollback: 10_000,
+    scrollback: 2_000,
     macOptionIsMeta: settings.optionAsMeta,
     macOptionClickForcesSelection: true,
     drawBoldTextInBrightColors: false,
