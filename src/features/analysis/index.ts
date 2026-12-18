@@ -7,6 +7,7 @@ import { registerEditorContribution } from "@/editor/api";
 import { registerActions } from "@/platform/actions";
 import { provideRulePrompt } from "@/platform/inspectionControls";
 import { useProject } from "@/platform/project";
+import { lazyComponent } from "@/ui";
 import { promptInput } from "@/workbench/inputDialogs";
 import { registerOverlay, registerToolWindow } from "@/workbench/contributions";
 import {
@@ -18,7 +19,10 @@ import {
 } from "./AnalysisDialogs";
 import { AnalysisDialogHost } from "./dialogs";
 import { resetDuplicates, showDuplicatesDiff } from "./duplicates";
-import { DuplicatesHeaderActions, DuplicatesView } from "./DuplicatesView";
+const DuplicatesView = lazyComponent<{ id: string }>(() => import("./DuplicatesView").then((m) => m.DuplicatesView));
+const DuplicatesHeaderActions = lazyComponent<{ id: string }>(() =>
+  import("./DuplicatesView").then((m) => m.DuplicatesHeaderActions),
+);
 import { pythonInheritanceExtension } from "./inheritanceInspections";
 import { installInspectionProfileSync, resetInspection, runInspection } from "./inspect";
 import { defaultScope } from "./scope";

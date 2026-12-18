@@ -20,6 +20,7 @@ import {
   showServiceView,
   toolWindowService,
 } from "@/workbench/contributions";
+import { lazyComponent } from "@/ui";
 import { registerFileNavigation } from "./fileNavigation";
 import { registerUrlNavigation } from "./urlNavigation";
 import { registerVariableNavigation } from "./variableNavigation";
@@ -30,7 +31,8 @@ import {
   httpEditorExtension,
   runAtCaret as runHttpAtCaret,
 } from "./editor";
-import { HttpClientHeaderActions, HttpClientView } from "./HttpClientView";
+const HttpClientView = lazyComponent(() => import("./HttpClientView").then((m) => m.HttpClientView));
+const HttpClientHeaderActions = lazyComponent(() => import("./HttpClientView").then((m) => m.HttpClientHeaderActions));
 import { httpLanguageDescription } from "./language";
 import { SERVICE_VIEW, openEnvironmentFile, resetHttpClient, runAll, setEnvironment, useHttpClient } from "./store";
 import {

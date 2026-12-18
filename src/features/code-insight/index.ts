@@ -17,6 +17,7 @@ import {
 import { getContext } from "@/platform/context";
 import { formatMessage, tx } from "@/platform/i18n";
 import { basename } from "@/platform/project";
+import { lazyComponent } from "@/ui";
 import { showContextMenu } from "@/ui/Menu";
 import { clearProblems, installProblemsEvents, problemsReport, useProblems } from "./problemsStore";
 import { installProblemDecorations } from "./decorations";
@@ -33,7 +34,8 @@ import {
   showUsagesPopup,
 } from "./usages";
 import { viewContext, type CaretContext } from "./ipc";
-import { HierarchyTabs, HierarchyView } from "./HierarchyView";
+const HierarchyView = lazyComponent<{ id: string }>(() => import("./HierarchyView").then((m) => m.HierarchyView));
+const HierarchyTabs = lazyComponent<{ id: string }>(() => import("./HierarchyView").then((m) => m.HierarchyTabs));
 import { showBytecode } from "./bytecode";
 import { resetHierarchy, showHierarchy } from "./hierarchy";
 import { installServerEvents, linterCovers } from "./servers";

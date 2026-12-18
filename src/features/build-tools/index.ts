@@ -23,7 +23,8 @@ import {
   toolWindowService,
 } from "@/workbench/contributions";
 import { lazyComponent } from "@/ui";
-import { GradleView, MavenView } from "./BuildToolView";
+const GradleView = lazyComponent<{ id: string }>(() => import("./BuildToolView").then((m) => m.GradleView));
+const MavenView = lazyComponent<{ id: string }>(() => import("./BuildToolView").then((m) => m.MavenView));
 import { SbtView, sbtExpandableKeys, useSbtTree } from "./SbtView";
 import { EditStartersHost, springPom } from "./EditStarters";
 import { ExecutePopupHost } from "./ExecutePopup";

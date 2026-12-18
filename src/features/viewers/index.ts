@@ -41,8 +41,8 @@ import {
   wantsHexView,
 } from "./fileKinds";
 import { ImageViewer, toggleChessboard, toggleGrid, useImageViewers } from "./ImageViewer";
-import { HexViewer } from "./HexViewer";
-import { MediaViewer } from "./MediaViewer";
+const HexViewer = lazyComponent(() => import("./HexViewer").then((m) => m.HexViewer));
+const MediaViewer = lazyComponent(() => import("./MediaViewer").then((m) => m.MediaViewer));
 import { isMediaPath, MAX_MEDIA_SIZE } from "./previewMedia";
 import { registerMarkdownLiveSource } from "./markdown/live";
 import { setMarkdownMode, useMarkdownModes, useMarkdownSourceHidden } from "./markdown/modes";

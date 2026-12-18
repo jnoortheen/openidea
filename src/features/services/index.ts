@@ -24,7 +24,7 @@ import {
   useServicesRunningCount,
 } from "@/workbench/contributions";
 import { useProject } from "@/platform/project";
-import { addFileIconProvider } from "@/ui";
+import { addFileIconProvider, lazyComponent } from "@/ui";
 import {
   activateComposeFiles,
   composeAutoDetectBanner,
@@ -54,7 +54,11 @@ import {
   stop,
 } from "./ops";
 import { SERVICES_VIEW_FOCUS, ServicesTreeView, showAddServiceMenu } from "./ServicesTree";
-import { ServicesHeaderActions, ServicesHost, ServicesTabs } from "./ServicesHost";
+const ServicesHost = lazyComponent<{ id: string }>(() => import("./ServicesHost").then((m) => m.ServicesHost));
+const ServicesTabs = lazyComponent<{ id: string }>(() => import("./ServicesHost").then((m) => m.ServicesTabs));
+const ServicesHeaderActions = lazyComponent<{ id: string }>(() =>
+  import("./ServicesHost").then((m) => m.ServicesHeaderActions),
+);
 import {
   connectConnection,
   connectionState,

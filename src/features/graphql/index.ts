@@ -9,10 +9,12 @@ import { activeEditor, registerEditorContribution } from "@/editor/api";
 import { registerActions } from "@/platform/actions";
 import { onFileOperation } from "@/platform/fileOps";
 import { basename, useProject } from "@/platform/project";
+import { lazyComponent } from "@/ui";
 import { registerOverlay, registerToolWindow, toolWindowService } from "@/workbench/contributions";
 import { EnvironmentDialogOverlay } from "./EnvironmentDialog";
 import { GRAPHQL_LANGUAGE, graphqlEditorExtension, runFromView } from "./editor";
-import { GraphQLTabs, GraphQLView } from "./GraphQLView";
+const GraphQLView = lazyComponent<{ id: string }>(() => import("./GraphQLView").then((m) => m.GraphQLView));
+const GraphQLTabs = lazyComponent<{ id: string }>(() => import("./GraphQLView").then((m) => m.GraphQLTabs));
 import { isConfigFile, isSchemaFile } from "./model";
 import {
   TOOL_WINDOW,
