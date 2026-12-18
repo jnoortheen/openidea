@@ -19,7 +19,7 @@ export function activate(): () => void {
     trackSession(),
     onIdeEvent("windowGroupsChanged", () => void loadRecent()),
     provideWelcomeView(WelcomeView),
-    provideProjectPopup(lazyComponent(() => import("./ProjectPopup").then((m) => m.ProjectPopup), { prefetch: true })),
+    provideProjectPopup(lazyComponent(() => import("./ProjectPopup").then((m) => m.ProjectPopup))),
     registerOverlay({ id: "welcome.recentProjects", component: RecentProjectsPopup }),
     registerRunAnythingProvider(projectsRunAnything),
     registerActions([

@@ -230,23 +230,17 @@ export function activate(): void | (() => void) {
     }),
     registerOverlay({
       id: "search.recent",
-      component: lazyWhen(useRecentOpen, () => import("./recent/RecentPopups").then((m) => m.RecentPopupsOverlay), {
-        prefetch: true,
-      }),
+      component: lazyWhen(useRecentOpen, () => import("./recent/RecentPopups").then((m) => m.RecentPopupsOverlay)),
     }),
     registerOverlay({
       id: "search.findInFiles",
-      component: lazyWhen(useFindOpen, () => import("./find/FindInFiles").then((m) => m.FindInFilesOverlay), {
-        prefetch: true,
-      }),
+      component: lazyWhen(useFindOpen, () => import("./find/FindInFiles").then((m) => m.FindInFilesOverlay)),
     }),
     registerOverlay({ id: "search.scopes", component: ScopesDialogOverlay }),
     registerOverlay({
       id: "search.fileStructure",
-      component: lazyWhen(
-        useFileStructureOpen,
-        () => import("./structure/StructureView").then((m) => m.FileStructureOverlay),
-        { prefetch: true },
+      component: lazyWhen(useFileStructureOpen, () =>
+        import("./structure/StructureView").then((m) => m.FileStructureOverlay),
       ),
     }),
     registerOverlay({ id: "search.bookmarks", component: BookmarkPopupsOverlay }),

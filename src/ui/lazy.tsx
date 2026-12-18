@@ -1,21 +1,28 @@
 import { useEffect, useState, type ComponentType } from "react";
 
 /** Loaders of the components that opted into `prefetch`, in registration order. */
-const prefetched: Array<() => Promise<unknown>> = [];
+const prefetched: Array<{ load: () => Promise<unknown>; when?: () => boolean }> = [];
 
 type LazyOptions = {
   /**
    * Load this component's code in the background after start-up (see
-   * `prefetchLazyComponents`). Set it only for views most users open early, where
-   * a blank first frame would be noticeable; every prefetched chunk costs
-   * download, parse and heap in every window, opened or not.
+   * `prefetchLazyComponents`). Set it only for views most users open early via
+   * keyboard, where a blank first frame would be noticeable; every prefetched
+   * chunk costs download, parse and heap in every window, opened or not.
+   * Pass a predicate to prefetch only when the view is relevant to the current session.
    */
-  prefetch?: boolean;
+  prefetch?: boolean | (() => boolean);
 };
 
 export type LazyComponent<P extends object = Record<string, never>> = ComponentType<P> & {
   preload(): Promise<ComponentType<P>>;
 };
+
+/** Preloads a component created with `lazyComponent` (no-op for eager components). */
+export function preloadLazyComponent<P extends object>(component: ComponentType<P> | null | undefined): void {
+  const preload = (component as Partial<LazyComponent<P>> | null | undefined)?.preload;
+  if (typeof preload === "function") void preload().catch(() => {});
+}
 
 /**
  * A component whose code loads on first render (rendering nothing until then),
@@ -37,7 +44,9 @@ export function lazyComponent<P extends object>(
         throw e;
       },
     ));
-  if (prefetch) prefetched.push(get);
+  if (prefetch) {
+    prefetched.push({ load: get, when: typeof prefetch === "function" ? prefetch : undefined });
+  }
 
   function LazyComponent(props: P) {
     const [Component, setComponent] = useState<ComponentType<P> | null>(() => loaded);
@@ -88,10 +97,15 @@ export function prefetchLazyComponents(): () => void {
   const idle = (f: () => void) =>
     typeof requestIdleCallback === "function" ? requestIdleCallback(f, { timeout: 10_000 }) : setTimeout(f, 200);
   const step = () => {
-    if (cancelled || next >= prefetched.length) return;
-    void prefetched[next++]!()
-      .catch(() => {})
-      .finally(() => idle(step));
+    while (!cancelled && next < prefetched.length) {
+      const entry = prefetched[next++]!;
+      if (entry.when && !entry.when()) continue;
+      void entry
+        .load()
+        .catch(() => {})
+        .finally(() => idle(step));
+      return;
+    }
   };
   idle(step);
   return () => {

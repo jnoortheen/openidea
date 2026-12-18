@@ -12,7 +12,7 @@ import {
   remoteLocation,
   useRemote,
 } from "@/platform/remote";
-import { BarButton, Icon, IconButton, Menu, type MenuItem, showContextMenu, T } from "@/ui";
+import { BarButton, Icon, IconButton, Menu, type MenuItem, preloadLazyComponent, showContextMenu, T } from "@/ui";
 import { useChromeIconSize } from "@/ui/density";
 import { useContributions, useWorkbenchSlots, type TitleItemContribution } from "./contributions";
 import { ErrorBoundary, Slot } from "./ErrorBoundary";
@@ -92,6 +92,7 @@ export function ProjectButton() {
     return list;
   }, [actions]);
   const label = name ?? "OpenIDEA";
+  const preloadPopup = () => preloadLazyComponent(Popup);
   return (
     <>
       <BarButton
@@ -103,6 +104,8 @@ export function ProjectButton() {
         aria-label={label}
         aria-haspopup={Popup ? "dialog" : "menu"}
         aria-expanded={open}
+        onPointerEnter={preloadPopup}
+        onFocus={preloadPopup}
         onClick={() => setOpen((v) => !v)}
       >
         <span

@@ -28,6 +28,7 @@ import {
   IconButton,
   lockDragCursor,
   Menu,
+  preloadLazyComponent,
   registerDropTarget,
   showContextMenu,
   tooltipAttrs,
@@ -457,6 +458,11 @@ function StripeButton({
       },
     });
   }, [stripeDrop]);
+  const preload = () => {
+    preloadLazyComponent(tw.component);
+    preloadLazyComponent(tw.headerContent);
+    preloadLazyComponent(tw.headerActions);
+  };
   return (
     <button
       ref={ref}
@@ -473,6 +479,8 @@ function StripeButton({
       aria-pressed={active}
       aria-keyshortcuts={shortcut}
       data-stripe-button={tw.id}
+      onPointerEnter={preload}
+      onFocus={preload}
       onPointerDown={(e) => startStripeDrag(e, tw.id)}
       onClick={() => {
         if (!dragEnded) toggleToolWindow(tw.id);

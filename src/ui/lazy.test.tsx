@@ -56,4 +56,47 @@ describe("prefetchLazyComponents", () => {
     expect(screen.getByText("warm")).toBeInTheDocument();
     expect(load).toHaveBeenCalledTimes(1);
   });
+
+  it("evaluates prefetch predicates and skips components whose predicate is false", async () => {
+    const { lazyComponent, prefetchLazyComponents } = await setup();
+    const skipped = vi.fn(async () => view("skipped"));
+    const included = vi.fn(async () => view("included"));
+    lazyComponent(skipped, { prefetch: () => false });
+    lazyComponent(included, { prefetch: () => true });
+
+    prefetchLazyComponents();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(skipped).not.toHaveBeenCalled();
+    expect(included).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("preloadLazyComponent", () => {
+  it("preloads lazy components and ignores eager or missing components", async () => {
+    const { lazyComponent, preloadLazyComponent } = await setup();
+    const load = vi.fn(async () => view("preloaded"));
+    const Lazy = lazyComponent(load);
+
+    preloadLazyComponent(Lazy);
+    preloadLazyComponent(Lazy);
+    preloadLazyComponent(view("eager"));
+    preloadLazyComponent(null);
+    preloadLazyComponent(undefined);
+    await Promise.resolve();
+
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("swallows chunk load failures without throwing", async () => {
+    const { lazyComponent, preloadLazyComponent } = await setup();
+    const failing = vi.fn(async () => {
+      throw new Error("network");
+    });
+    const Lazy = lazyComponent(failing);
+
+    expect(() => preloadLazyComponent(Lazy)).not.toThrow();
+    await Promise.resolve();
+    expect(failing).toHaveBeenCalledTimes(1);
+  });
 });
