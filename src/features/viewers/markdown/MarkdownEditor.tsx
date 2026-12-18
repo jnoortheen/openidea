@@ -7,7 +7,6 @@
  */
 import {
   Suspense,
-  use,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -81,8 +80,6 @@ import { subscribeTheme, themeKey } from "@/platform/themeWatch";
 import { hasMermaid, MERMAID_SELECTOR, renderMermaidIn } from "./mermaid";
 import { declaresMathMacros } from "@/editor/lsp/markdownMath";
 import { renderMath } from "@/editor/lsp/renderMarkdownMath";
-import type { renderMathSvg } from "./mathSvg";
-import { renderParallelMath } from "./parallelMathSvg";
 import { pinMarkdownMode, releaseMarkdownMode, useMarkdownMode } from "./modes";
 import { MarkdownLayoutActions } from "./MarkdownLayoutActions";
 import {
@@ -366,15 +363,6 @@ function sourceResizeAnchor(view: EditorView) {
   });
   const coords = pos !== null ? view.coordsAtPos(pos) : null;
   if (pos !== null && coords) return { view, doc: view.state.doc, pos, inset: coords.top - viewport.top, top };
-}
-
-let svgRenderer: Promise<typeof renderMathSvg | null> | undefined;
-
-function loadSvgRenderer() {
-  return (svgRenderer ??= import("./mathSvg").then(
-    (module) => module.renderMathSvg,
-    () => null,
-  ));
 }
 
 // At most 12 MiB of serialized markup across both soft-break modes.
@@ -822,7 +810,6 @@ function MarkdownPreview({
   }, [renderedSource, sync]);
   const hasMath =
     typeof markup === "string" ? hasMathMarkup(markup) : markup.some((block) => hasMathMarkup(block.html));
-  const renderSvg = hasMath ? use(loadSvgRenderer()) : null;
   const shortcutFocus = useRef(false);
   const setShortcutFocus = useCallback((focused: boolean) => {
     if (shortcutFocus.current === focused) return;
@@ -900,21 +887,9 @@ function MarkdownPreview({
         if (content.parentElement !== root) root.replaceChildren(content);
       }
     }
-    let stopMath: (() => void) | undefined;
     const content = root.firstElementChild;
     if (hasMath && content instanceof HTMLElement) {
-      const renderRemaining = () => {
-        renderSvg?.(content);
-        renderMath(content);
-      };
-      if (renderSvg) {
-        const line = useLiveMarkdown.getState()[path]?.topLine ?? 0;
-        stopMath = renderParallelMath(content, root, line, () => {
-          renderRemaining();
-          setGraphicsDrawn((n) => n + 1);
-        });
-      }
-      if (!stopMath) renderRemaining();
+      renderMath(content);
     }
     root.querySelectorAll("details").forEach((d, i) => {
       const open = toggled.current.get(i);
@@ -923,7 +898,6 @@ function MarkdownPreview({
     blocks.current = blocksOf(root, renderedSource);
     invalidatePreviewIndex(root);
     return () => {
-      stopMath?.();
       if (view && rendered.ready && !largePreview(markup)) {
         parkedPreviews.set(
           view,
@@ -932,7 +906,7 @@ function MarkdownPreview({
         );
       }
     };
-  }, [markup, renderedSource, renderedBreaks, rendered.ready, slot, renderSvg, hasMath, path]);
+  }, [markup, renderedSource, renderedBreaks, rendered.ready, slot, hasMath, path]);
 
   const editingMarkdown = edit !== null;
   // Reuse cached diagrams before paint and keep their SVGs visible during source edits

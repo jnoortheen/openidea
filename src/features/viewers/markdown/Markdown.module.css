@@ -190,23 +190,6 @@
 .codeCopy[data-copied] {
   color: var(--success);
 }
-.preview :global([data-math-svg]) {
-  position: relative;
-}
-.preview :global([data-math-svg="display"]) {
-  display: block;
-  margin: 1em 0;
-  overflow: auto hidden;
-  padding: 2px 0;
-  text-align: center;
-}
-.preview :global(mjx-assistive-mml) {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  user-select: none;
-}
 .preview :global([role="doc-endnotes"] > hr) {
   margin-block-end: 2.5em;
 }

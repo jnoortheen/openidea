@@ -14,7 +14,7 @@ describe("preview math candidates", () => {
 
   it.each([
     "<p>$x$ and \\(y\\)</p>",
-    '<span data-math-svg="inline">x</span>',
+    '<span class="katex">x</span>',
     "<table><tr><td>C:\\work\\docs and \\d+</td></tr></table>",
     "<table data-markdown-table><tr><td>$x$ and \\(y\\)</td></tr></table>",
     '<table data-markdown-table="false"><tr><td>$x$</td></tr></table>',

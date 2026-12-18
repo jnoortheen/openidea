@@ -222,10 +222,9 @@ describe("preview-only scroll position", () => {
     );
     await vi.waitFor(() => {
       const cell = screen.getByRole("document").querySelector("td")!;
-      expect([...cell.querySelectorAll("[data-math-svg] svg")].map((svg) => svg.getAttribute("aria-label"))).toEqual([
-        String.raw`\mathbb{N}^{+}`,
-        String.raw`\theta`,
-      ]);
+      expect(
+        [...cell.querySelectorAll('.katex annotation[encoding="application/x-tex"]')].map((el) => el.textContent),
+      ).toEqual([String.raw`\mathbb{N}^{+}`, String.raw`\theta`]);
       expect(cell.querySelector("code")?.textContent).toBe("$literal$");
       expect(cell.getAttribute("title")).toBe("$a$");
       expect(cell.lastChild?.textContent).toBe(String.raw` \$5`);
@@ -243,13 +242,14 @@ describe("preview-only scroll position", () => {
           <div />
         </MarkdownEditor>,
       );
-    const nodes = () => [...screen.getByRole("document").querySelectorAll("[data-math-svg] > svg")];
+    const nodes = () => [...screen.getByRole("document").querySelectorAll(".katex")];
+    const texOf = (el: Element) => el.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
     const first = preview();
     await vi.waitFor(() => expect(nodes()).toHaveLength(2));
     const [x, y] = nodes();
     const at = source.indexOf("y");
     act(() => view.dispatch({ changes: { from: at, to: at + 1, insert: "z" } }));
-    await vi.waitFor(() => expect(nodes().map((n) => n.getAttribute("aria-label"))).toEqual(["x", "z"]));
+    await vi.waitFor(() => expect(nodes().map(texOf)).toEqual(["x", "z"]));
     const [sameX, z] = nodes();
     expect(sameX).toBe(x);
     expect(z).not.toBe(y);
@@ -270,7 +270,7 @@ describe("preview-only scroll position", () => {
       </MarkdownEditor>,
     );
     const letters = () =>
-      [...screen.getByRole("document").querySelectorAll("mjx-assistive-mml mi")].map((el) => el.textContent);
+      [...screen.getByRole("document").querySelectorAll(".katex-mathml mi")].map((el) => el.textContent);
     await vi.waitFor(() => expect(letters()).toEqual(["a", "a"]));
     const at = text.indexOf("{a}") + 1;
     act(() => view.dispatch({ changes: { from: at, to: at + 1, insert: "b" } }));

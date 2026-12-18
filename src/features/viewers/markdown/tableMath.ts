@@ -23,7 +23,7 @@ export function markTableMath(root: HTMLElement) {
     const table = parent.closest("table");
     if (!table || table.matches("[data-markdown-table], [data-front-matter]")) continue;
     if (parent.closest("td, th")?.closest("table") !== table) continue;
-    if (parent.closest("pre, code, [data-math], [data-math-svg], .katex")) continue;
+    if (parent.closest("pre, code, [data-math], .katex")) continue;
     cells.push(text);
   }
   for (const text of cells) {
