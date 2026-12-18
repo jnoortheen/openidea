@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import { build as viteBuild, defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
@@ -10,6 +11,111 @@ const webServer = process.env.OPENIDEA_WEB_SERVER;
 
 const VIRTUAL_MDX_GUEST = "virtual:mdx-guest-bundle";
 const RESOLVED_MDX_GUEST = `\0${VIRTUAL_MDX_GUEST}`;
+const VIRTUAL_ICON_SVGS = "virtual:icon-svgs";
+const RESOLVED_ICON_SVGS = `\0${VIRTUAL_ICON_SVGS}`;
+
+const ICON_MONO_LIGHT = "#6c707e";
+const ICON_MONO_DARK = "#ced0d6";
+const ICON_COLOR_RE = /#[0-9a-f]{3,8}\b/gi;
+
+function svgBody(svg: string): string {
+  const open = svg.indexOf("<svg");
+  const start = svg.indexOf(">", open) + 1;
+  const end = svg.lastIndexOf("</svg>");
+  if (open < 0 || start <= 0 || end < start) return svg;
+  return svg
+    .slice(start, end)
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(title|metadata)\b[\s\S]*?<\/\1>/g, "");
+}
+
+function onlyColor(body: string, color: string): boolean {
+  const matches = body.match(ICON_COLOR_RE);
+  return matches !== null && matches.length > 0 && matches.every((c) => c.toLowerCase() === color);
+}
+
+function minifySvg(svg: string): string {
+  return svg
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(title|metadata)\b[\s\S]*?<\/\1>/g, "")
+    .replace(/\s+xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, "")
+    .replace(/>\s+</g, "><")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function collectSvgFiles(dir: string, prefix: string, out: Map<string, string>) {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectSvgFiles(full, `${prefix}/${entry.name}`, out);
+    } else if (entry.name.endsWith(".svg")) {
+      out.set(`${prefix}/${entry.name}`, fs.readFileSync(full, "utf8"));
+    }
+  }
+}
+
+/**
+ * Bundles only the SVG icons referenced by `src/ui/icons.tsx`, strips comments/metadata/whitespace,
+ * and drops monochrome `_dark.svg` variants (which `icons.tsx` rewrites to `currentColor` from the
+ * light variant anyway). Cuts ~375 KB from the startup-preloaded UI chunk.
+ */
+function iconSvgsPlugin(): Plugin {
+  const uiDir = path.resolve(import.meta.dirname, "src/ui");
+  const iconsFile = path.join(uiDir, "icons.tsx");
+  const svgRoots = [
+    [path.join(uiDir, "expui"), "./expui"],
+    [path.join(uiDir, "openidea"), "./openidea"],
+    [path.join(uiDir, "brands"), "./brands"],
+  ] as const;
+  let cachedModule: string | null = null;
+
+  const buildModule = (): string => {
+    if (cachedModule !== null) return cachedModule;
+    const iconsSource = fs.readFileSync(iconsFile, "utf8");
+    const referenced = new Set<string>();
+    for (const match of iconsSource.matchAll(/"([a-zA-Z0-9_@./-]+)"/g)) referenced.add(match[1]!);
+
+    const all = new Map<string, string>();
+    for (const [dir, prefix] of svgRoots) collectSvgFiles(dir, prefix, all);
+
+    const bundled: Record<string, string> = {};
+    for (const [key, raw] of all) {
+      const rel = key.startsWith("./expui/") ? key.slice("./expui/".length) : key.slice("./".length);
+      const base = rel.replace(/(@20x20)?(_dark)?\.svg$/, "");
+      if (!referenced.has(base)) continue;
+      if (key.endsWith("_dark.svg") && !rel.startsWith("breakpoints/")) {
+        const light = all.get(key.replace(/_dark\.svg$/, ".svg"));
+        if (light && onlyColor(svgBody(light), ICON_MONO_LIGHT) && onlyColor(svgBody(raw), ICON_MONO_DARK)) {
+          continue;
+        }
+      }
+      bundled[key] = minifySvg(raw);
+    }
+    cachedModule = `export default ${JSON.stringify(bundled)};`;
+    return cachedModule;
+  };
+
+  return {
+    name: "openidea:icon-svgs",
+    resolveId(id) {
+      if (id === VIRTUAL_ICON_SVGS) return RESOLVED_ICON_SVGS;
+      return null;
+    },
+    handleHotUpdate(ctx) {
+      if (ctx.file === iconsFile || (ctx.file.startsWith(`${uiDir}${path.sep}`) && ctx.file.endsWith(".svg"))) {
+        cachedModule = null;
+        const mod = ctx.server.moduleGraph.getModuleById(RESOLVED_ICON_SVGS);
+        if (mod) return [mod, ...ctx.modules];
+      }
+    },
+    load(id) {
+      if (id !== RESOLVED_ICON_SVGS) return null;
+      return buildModule();
+    },
+  };
+}
 
 function mdxGuestBundlePlugin(): Plugin {
   let cachedBundlePromise: Promise<string> | null = null;
@@ -86,7 +192,7 @@ export default defineConfig(() => ({
         : "width=device-width, initial-scale=1.0",
     ),
   },
-  plugins: [react(), mdxGuestBundlePlugin()],
+  plugins: [react(), mdxGuestBundlePlugin(), iconSvgsPlugin()],
   resolve: {
     alias: [
       { find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },

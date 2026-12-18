@@ -26,11 +26,7 @@ import clsx from "clsx";
 import { create } from "zustand";
 import styles from "./icons.module.css";
 
-const RAW = import.meta.glob<string>(["./expui/**/*.svg", "./openidea/**/*.svg", "./brands/*.svg"], {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
+import RAW from "virtual:icon-svgs";
 
 const ICONS = {
   "openidea-mark": "openidea/general/openideaMark",
