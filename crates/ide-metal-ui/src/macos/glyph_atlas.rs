@@ -1,3 +1,4 @@
+use crate::draw::{FontFamily, FontStyle};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_core_foundation::{CFRetained, CFString, CGPoint, CGRect, CGSize};
@@ -6,11 +7,12 @@ use objc2_core_text::{CTFont, CTFontOrientation};
 use objc2_metal::{
     MTLDevice, MTLOrigin, MTLPixelFormat, MTLRegion, MTLSize, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-const ATLAS_SIZE: usize = 1024;
+const ATLAS_SIZE: usize = 2048;
 const PADDING: usize = 2;
 
 #[derive(Debug, Clone, Copy)]
@@ -27,14 +29,80 @@ pub struct GlyphEntry {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct FontKey {
+    size_px_x2: u32,
+    style: FontStyle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct GlyphKey {
     ch: char,
-    size_px_x2: u32,
+    font: FontKey,
+}
+
+fn postscript_name(style: FontStyle) -> &'static str {
+    match (style.family, style.bold, style.italic) {
+        (FontFamily::Mono, false, false) => "Menlo-Regular",
+        (FontFamily::Mono, true, false) => "Menlo-Bold",
+        (FontFamily::Mono, false, true) => "Menlo-Italic",
+        (FontFamily::Mono, true, true) => "Menlo-BoldItalic",
+        (FontFamily::Ui, false, false) => "HelveticaNeue",
+        (FontFamily::Ui, true, false) => "HelveticaNeue-Bold",
+        (FontFamily::Ui, false, true) => "HelveticaNeue-Italic",
+        (FontFamily::Ui, true, true) => "HelveticaNeue-BoldItalic",
+    }
+}
+
+fn create_ct_font(key: FontKey) -> CFRetained<CTFont> {
+    let size = (key.size_px_x2 as f64) * 0.5;
+    let name = CFString::from_static_str(postscript_name(key.style));
+    unsafe { CTFont::with_name(&name, size, std::ptr::null()) }
+}
+
+thread_local! {
+    static MEASURE_FONTS: RefCell<HashMap<FontKey, CFRetained<CTFont>>> = RefCell::new(HashMap::new());
+}
+
+/// Measure horizontal advance width of `text` in logical points using CoreText.
+pub fn measure_text(text: &str, size_pt: f32, style: FontStyle) -> f32 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    let key = FontKey { size_px_x2: (size_pt.max(6.0) * 2.0).round() as u32, style };
+    MEASURE_FONTS.with(|cache| {
+        let mut map = cache.borrow_mut();
+        let font = map.entry(key).or_insert_with(|| create_ct_font(key));
+        let mut total = 0.0f64;
+        for ch in text.chars() {
+            let mut utf16 = [0u16; 2];
+            let slice = ch.encode_utf16(&mut utf16);
+            let mut glyphs = [0u16; 2];
+            let found = unsafe {
+                font.glyphs_for_characters(
+                    NonNull::new(slice.as_ptr() as *mut u16).unwrap(),
+                    NonNull::new(glyphs.as_mut_ptr()).unwrap(),
+                    slice.len() as isize,
+                )
+            };
+            let glyph = if found { glyphs[0] } else { 0 };
+            let mut advance = CGSize { width: 0.0, height: 0.0 };
+            unsafe {
+                font.advances_for_glyphs(
+                    CTFontOrientation::Horizontal,
+                    NonNull::new(&glyph as *const u16 as *mut u16).unwrap(),
+                    &mut advance,
+                    1,
+                );
+            }
+            total += advance.width;
+        }
+        total as f32
+    })
 }
 
 pub struct GlyphAtlas {
     texture: Retained<ProtocolObject<dyn MTLTexture>>,
-    fonts: HashMap<u32, CFRetained<CTFont>>,
+    fonts: HashMap<FontKey, CFRetained<CTFont>>,
     entries: HashMap<GlyphKey, GlyphEntry>,
     cursor_x: usize,
     cursor_y: usize,
@@ -83,25 +151,23 @@ impl GlyphAtlas {
         &self.texture
     }
 
-    fn font_for_size(&mut self, size_px_x2: u32) -> CFRetained<CTFont> {
-        if let Some(f) = self.fonts.get(&size_px_x2) {
+    fn font_for_key(&mut self, key: FontKey) -> CFRetained<CTFont> {
+        if let Some(f) = self.fonts.get(&key) {
             return f.clone();
         }
-        let size_px = (size_px_x2 as f64) * 0.5;
-        let name = CFString::from_static_str("Menlo");
-        let font = unsafe { CTFont::with_name(&name, size_px, std::ptr::null()) };
-        self.fonts.insert(size_px_x2, font.clone());
+        let font = create_ct_font(key);
+        self.fonts.insert(key, font.clone());
         font
     }
 
-    pub fn get_or_rasterize(&mut self, ch: char, size_px: f32) -> GlyphEntry {
-        let size_px_x2 = (size_px.max(6.0) * 2.0).round() as u32;
-        let key = GlyphKey { ch, size_px_x2 };
+    pub fn get_or_rasterize(&mut self, ch: char, size_px: f32, style: FontStyle) -> GlyphEntry {
+        let font_key = FontKey { size_px_x2: (size_px.max(6.0) * 2.0).round() as u32, style };
+        let key = GlyphKey { ch, font: font_key };
         if let Some(&entry) = self.entries.get(&key) {
             return entry;
         }
 
-        let font = self.font_for_size(size_px_x2);
+        let font = self.font_for_key(font_key);
         let entry = self.rasterize_glyph(&font, ch);
         self.entries.insert(key, entry);
         entry
@@ -164,7 +230,7 @@ impl GlyphAtlas {
             self.row_height = 0;
         }
         if self.cursor_y + h + PADDING > ATLAS_SIZE {
-            // Atlas full: return advance-only fallback (prototype simplicity).
+            // Atlas full: return advance-only fallback.
             return GlyphEntry {
                 u0: 0.0,
                 v0: 0.0,

@@ -1,8 +1,12 @@
+mod bindings_gen;
 mod draw;
+mod editor;
 mod lua_ui;
 #[cfg(target_os = "macos")]
 mod macos;
+mod platform;
 mod rpc;
+mod workbench;
 
 use crate::lua_ui::LuaUi;
 use crate::rpc::{ServerClient, discover_server_binary};
@@ -17,6 +21,12 @@ struct Args {
     ui_script: PathBuf,
     attach: bool,
     headless: bool,
+    gen_bindings: Option<PathBuf>,
+    screenshot: Option<PathBuf>,
+    theme: Option<String>,
+    width: f32,
+    height: f32,
+    scale: f32,
 }
 
 fn parse_args() -> Args {
@@ -27,6 +37,12 @@ fn parse_args() -> Args {
     let mut ui_script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lua/init.luau");
     let mut attach = false;
     let mut headless = false;
+    let mut gen_bindings = None;
+    let mut screenshot = None;
+    let mut theme = None;
+    let mut width = 1240.0f32;
+    let mut height = 800.0f32;
+    let mut scale = 2.0f32;
 
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -58,11 +74,65 @@ fn parse_args() -> Args {
             }
             "--attach" => attach = true,
             "--headless" => headless = true,
+            "--screenshot" => {
+                if let Some(v) = it.next() {
+                    screenshot = Some(PathBuf::from(v));
+                }
+            }
+            "--theme" => {
+                if let Some(v) = it.next() {
+                    theme = Some(v);
+                }
+            }
+            "--width" => {
+                if let Some(v) = it.next()
+                    && let Ok(n) = v.parse::<f32>()
+                {
+                    width = n.max(320.0);
+                }
+            }
+            "--height" => {
+                if let Some(v) = it.next()
+                    && let Ok(n) = v.parse::<f32>()
+                {
+                    height = n.max(200.0);
+                }
+            }
+            "--scale" => {
+                if let Some(v) = it.next()
+                    && let Ok(n) = v.parse::<f32>()
+                {
+                    scale = n.clamp(1.0, 3.0);
+                }
+            }
+            "--gen-bindings" => {
+                let out = it
+                    .next()
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lua/platform/ide_api.d.luau"));
+                gen_bindings = Some(out);
+            }
             _ => {}
         }
     }
 
-    Args { server, ssh, remote_bin, project, ui_script, attach, headless }
+    project = std::fs::canonicalize(&project).unwrap_or(project);
+
+    Args {
+        server,
+        ssh,
+        remote_bin,
+        project,
+        ui_script,
+        attach,
+        headless,
+        gen_bindings,
+        screenshot,
+        theme,
+        width,
+        height,
+        scale,
+    }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -74,6 +144,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let args = parse_args();
+    if let Some(out_path) = &args.gen_bindings {
+        let ts_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src/bindings.ts");
+        let content = bindings_gen::generate_luau_definitions(&ts_path)?;
+        if let Some(parent) = out_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(out_path, content)?;
+        println!("Generated Luau bindings at {}", out_path.display());
+        return Ok(());
+    }
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
 
     let server: Option<Arc<ServerClient>> = if let Some(host) = &args.ssh {
@@ -98,6 +178,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         None
     };
+
+    if let Some(out_path) = &args.screenshot {
+        let mut ui = LuaUi::new(args.ui_script, args.project, rt.handle().clone(), server, Arc::new(|| {}))?;
+        if let Some(theme) = &args.theme {
+            ui.set_theme(theme);
+        }
+        let dl = ui.render(args.width, args.height);
+        #[cfg(target_os = "macos")]
+        {
+            macos::render_screenshot(&dl, args.width, args.height, args.scale, out_path)
+                .map_err(|e| format!("screenshot failed: {e}"))?;
+            println!("Saved Metal screenshot ({} cmds) to {}", dl.commands.len(), out_path.display());
+            return Ok(());
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (dl, out_path);
+            return Err("--screenshot requires macOS Metal".into());
+        }
+    }
 
     if args.headless {
         let mut ui = LuaUi::new(args.ui_script, args.project, rt.handle().clone(), server, Arc::new(|| {}))?;

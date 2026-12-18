@@ -5092,6 +5092,8 @@ version = "0.1.60"
 dependencies = [
  "ide-core",
  "ide-jsonrpc",
+ "ide-text",
+ "image",
  "mlua",
  "notify",
  "objc2 0.6.5",
