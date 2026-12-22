@@ -106,6 +106,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_declaration"],
         constructors: NONE,
     },
+    #[cfg(feature = "lang-java")]
     Spec {
         name: "java",
         language: tree_sitter_java::LANGUAGE,
@@ -126,6 +127,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import"],
         constructors: NONE,
     },
+    #[cfg(feature = "lang-scala")]
     Spec {
         name: "scala",
         language: tree_sitter_scala::LANGUAGE,
@@ -136,6 +138,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_declaration"],
         constructors: NONE,
     },
+    #[cfg(feature = "lang-c")]
     Spec {
         name: "c",
         language: tree_sitter_c::LANGUAGE,
@@ -146,6 +149,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["preproc_include"],
         constructors: NONE,
     },
+    #[cfg(feature = "lang-cpp")]
     Spec {
         name: "cpp",
         language: tree_sitter_cpp::LANGUAGE,
@@ -156,6 +160,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["preproc_include", "using_declaration"],
         constructors: NONE,
     },
+    #[cfg(feature = "lang-objc")]
     Spec {
         name: "objc",
         language: tree_sitter_objc::LANGUAGE,
@@ -174,6 +179,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["preproc_include", "module_import"],
         constructors: NONE,
     },
+    #[cfg(feature = "lang-csharp")]
     Spec {
         name: "csharp",
         language: tree_sitter_c_sharp::LANGUAGE,
@@ -204,6 +210,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_declaration"],
         constructors: NONE,
     },
+    #[cfg(feature = "lang-ruby")]
     Spec {
         name: "ruby",
         language: tree_sitter_ruby::LANGUAGE,
@@ -230,6 +237,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: &["initialize"],
     },
+    #[cfg(feature = "lang-php")]
     Spec {
         name: "php",
         language: tree_sitter_php::LANGUAGE_PHP,
@@ -279,6 +287,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(feature = "lang-odin")]
     Spec {
         name: "odin",
         language: tree_sitter_odin::LANGUAGE,
@@ -289,6 +298,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_declaration"],
         constructors: NONE,
     },
+    #[cfg(feature = "lang-gleam")]
     Spec {
         name: "gleam",
         language: tree_sitter_gleam::LANGUAGE,
@@ -311,6 +321,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import"],
         constructors: NONE,
     },
+    #[cfg(feature = "lang-elixir")]
     Spec {
         name: "elixir",
         language: tree_sitter_elixir::LANGUAGE,
@@ -321,6 +332,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(feature = "lang-haskell")]
     Spec {
         name: "haskell",
         language: tree_sitter_haskell::LANGUAGE,
@@ -332,6 +344,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import"],
         constructors: NONE,
     },
+    #[cfg(feature = "lang-ocaml")]
     Spec {
         name: "ocaml",
         language: tree_sitter_ocaml::LANGUAGE_OCAML,
@@ -350,6 +363,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["open_module"],
         constructors: NONE,
     },
+    #[cfg(feature = "lang-ocaml")]
     Spec {
         name: "ocaml_interface",
         language: tree_sitter_ocaml::LANGUAGE_OCAML_INTERFACE,
@@ -360,6 +374,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["open_module"],
         constructors: NONE,
     },
+    #[cfg(feature = "lang-fsharp")]
     Spec {
         name: "fsharp",
         language: tree_sitter_fsharp::LANGUAGE_FSHARP,
@@ -384,6 +399,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_decl"],
         constructors: NONE,
     },
+    #[cfg(feature = "lang-fsharp")]
     Spec {
         name: "fsharp_signature",
         language: tree_sitter_fsharp::LANGUAGE_SIGNATURE,
@@ -514,6 +530,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(feature = "lang-prisma")]
     Spec {
         name: "prisma",
         language: tree_sitter_prisma_io::LANGUAGE,
@@ -544,6 +561,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(feature = "lang-gdscript")]
     Spec {
         name: "gdscript",
         language: tree_sitter_gdscript::LANGUAGE,
@@ -554,6 +572,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: &["_init"],
     },
+    #[cfg(feature = "lang-cfml")]
     Spec {
         name: "cfml",
         language: tree_sitter_cfml::LANGUAGE_CFML,
@@ -574,6 +593,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: &["init"],
     },
+    #[cfg(feature = "lang-cfml")]
     Spec {
         name: "cfscript",
         language: tree_sitter_cfml::LANGUAGE_CFSCRIPT,

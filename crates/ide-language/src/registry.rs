@@ -1693,6 +1693,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "all-grammars")]
     #[test]
     fn tree_sitter_names_are_bundled() {
         let grammars: HashSet<&str> = crate::Syntax::grammar_names().collect();
