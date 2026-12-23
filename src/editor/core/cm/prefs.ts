@@ -49,6 +49,7 @@ import { changeMarkerDisplay, useEditorRegistry } from "@/editor/api";
 import { editorPrefs, gutterIconGroupOn, type EditorExtras } from "@/platform/editorSettings";
 import { reformatOnBrace } from "./reformatOnBrace";
 import { openideaHighlightStyle } from "./highlight";
+import { syntaxHighlightField } from "./syntaxHighlight";
 import {
   cursorHumpLeft,
   cursorHumpRight,
@@ -76,6 +77,8 @@ import {
 } from "./smartKeys";
 import { lineLiteralAt } from "./literals";
 import { linkedTags } from "./linkedTags";
+import { emptyTag } from "./emptyTag";
+import { tagAttributes } from "./tagAttributes";
 import { textDrag } from "./textDrag";
 import { splitStringPaste, stringClipboard } from "./stringClipboard";
 import { filterCopiedText } from "./clipboard";
@@ -462,8 +465,16 @@ const clipboardHtmlText = (s: string) =>
     .replace(/>/g, "&gt;")
     .replace(/\r\n?|\n/g, "<br>");
 
-/** HTML of `[from, to)` with the editor's syntax colours inlined (Copy as rich text). */
-export function richTextHtml(view: EditorView, from: number, to: number): string {
+/**
+ * Calls `emit` with each piece of `[from, to)` and the inline style of its syntax colour ("" when it
+ * has the editor's own), in order. Returns the inline style of the element around the pieces.
+ */
+export function eachColoredText(
+  view: EditorView,
+  from: number,
+  to: number,
+  emit: (text: string, style: string) => void,
+): string {
   const state = view.state;
   const styleOf = new Map<string, string>();
   const probe = document.createElement("span");
@@ -480,30 +491,56 @@ export function richTextHtml(view: EditorView, from: number, to: number): string
     }
     return s;
   };
-  let html = "";
-  let pos = from;
-  try {
+  let bg = "";
+  const emitTree = (a: number, b: number) => {
+    let pos = a;
     highlightTree(
       syntaxTree(state),
       openideaHighlightStyle,
-      (a, b, cls) => {
-        const s = Math.max(a, from);
-        const e = Math.min(b, to);
+      (start, end, cls) => {
+        const s = Math.max(start, pos);
+        const e = Math.min(end, b);
         if (e <= s) return;
-        if (s > pos) html += clipboardHtmlText(state.sliceDoc(pos, s));
-        html += `<span style="${resolve(cls)}">${clipboardHtmlText(state.sliceDoc(s, e))}</span>`;
+        if (s > pos) emit(state.sliceDoc(pos, s), "");
+        emit(state.sliceDoc(s, e), resolve(cls));
         pos = e;
       },
-      from,
-      to,
+      a,
+      b,
     );
+    if (pos < b) emit(state.sliceDoc(pos, b), "");
+  };
+  try {
+    // As in the editor, the backend's highlights (Elixir, Kotlin…) win over the tree's.
+    let at = from;
+    state.field(syntaxHighlightField, false)?.between(from, to, (start, end, mark) => {
+      const s = Math.max(start, at);
+      const e = Math.min(end, to);
+      if (e <= s) return;
+      if (s > at) emitTree(at, s);
+      emit(state.sliceDoc(s, e), resolve(mark.spec.class as string));
+      at = e;
+    });
+    if (at < to) emitTree(at, to);
+    // Appearance › Glass makes the editor itself transparent.
+    probe.className = "";
+    probe.style.backgroundColor = "var(--bg-editor, var(--bg-island, var(--bg-app)))";
+    bg = getComputedStyle(probe).backgroundColor;
   } finally {
     probe.remove();
   }
-  if (pos < to) html += clipboardHtmlText(state.sliceDoc(pos, to));
   const cs = getComputedStyle(view.contentDOM);
-  const bg = getComputedStyle(view.dom).backgroundColor;
-  return `<pre style="font-family:${cs.fontFamily.replace(/"/g, "'")};font-size:${cs.fontSize};color:${cs.color};background:${bg}">${html}</pre>`;
+  return `font-family:${cs.fontFamily.replace(/"/g, "'")};font-size:${cs.fontSize};color:${cs.color};background:${bg}`;
+}
+
+/** HTML of `[from, to)` with the editor's syntax colours inlined (Copy as rich text). */
+export function richTextHtml(view: EditorView, from: number, to: number): string {
+  let html = "";
+  const style = eachColoredText(view, from, to, (text, color) => {
+    const escaped = clipboardHtmlText(text);
+    html += color ? `<span style="${color}">${escaped}</span>` : escaped;
+  });
+  return `<pre style="${style}">${html}</pre>`;
 }
 
 /** The format Copy as Plain Text / Copy as Rich Text forces on the copy in progress. */
@@ -775,12 +812,13 @@ const surroundWithAngles = EditorView.inputHandler.of((view, from, to, text) => 
 
 /**
  * Languages whose parser builds `@lezer/html`, `@lezer/xml`, or JSX / TSX
- * tag trees, where simultaneous `<tag></tag>` editing works from the syntax
- * tree without a language server. Angular and Thymeleaf templates carry the
- * `html` backend id; token-based modes (`erb`, `blade`) have no syntax tree
- * and stay out.
+ * tag trees, where simultaneous `<tag></tag>` editing, splitting or joining a
+ * tag's attributes and collapsing an empty tag work from the syntax tree without
+ * a language server.
+ * Angular and Thymeleaf templates carry the `html` backend id; token-based
+ * modes (`erb`, `blade`) have no syntax tree and stay out.
  */
-const LINKED_TAG_LANGUAGES = new Set([
+const MARKUP_LANGUAGES = new Set([
   "html",
   "xml",
   "axaml",
@@ -1084,7 +1122,8 @@ export function prefsExtension(o: PrefsOptions): Extension {
   // `@lezer/html` or `@lezer/xml` (HTML, XML, Avalonia XAML, UXML, Vue, Svelte, Angular,
   // Thymeleaf, JSP, Django, Jinja, Twig, FreeMarker, PHP, Razor, Astro), and JSX / TSX.
   // Token-based modes (ERB, Blade) have no syntax tree, so they stay out.
-  if (!o.readOnly && k.simultaneousTagEditing && LINKED_TAG_LANGUAGES.has(o.language ?? "")) out.push(linkedTags);
+  if (!o.readOnly && k.simultaneousTagEditing && MARKUP_LANGUAGES.has(o.language ?? "")) out.push(linkedTags);
+  if (!o.readOnly && o.language && MARKUP_LANGUAGES.has(o.language)) out.push(tagAttributes, emptyTag(o.language));
   if (!o.readOnly && k.reformatBlockOnTypingBrace) {
     const cs = prefs.codeStyle;
     out.push(
