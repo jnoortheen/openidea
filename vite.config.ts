@@ -11,8 +11,10 @@ const webServer = process.env.OPENIDEA_WEB_SERVER;
 
 const VIRTUAL_MDX_GUEST = "virtual:mdx-guest-bundle";
 const RESOLVED_MDX_GUEST = `\0${VIRTUAL_MDX_GUEST}`;
-const VIRTUAL_ICON_SVGS = "virtual:icon-svgs";
-const RESOLVED_ICON_SVGS = `\0${VIRTUAL_ICON_SVGS}`;
+const VIRTUAL_ICONS_CORE = "virtual:icons-core";
+const VIRTUAL_ICONS_REST = "virtual:icons-rest";
+const RESOLVED_ICONS_CORE = `\0${VIRTUAL_ICONS_CORE}`;
+const RESOLVED_ICONS_REST = `\0${VIRTUAL_ICONS_REST}`;
 
 const ICON_MONO_LIGHT = "#6c707e";
 const ICON_MONO_DARK = "#ced0d6";
@@ -57,11 +59,11 @@ function collectSvgFiles(dir: string, prefix: string, out: Map<string, string>) 
 }
 
 /**
- * Bundles only the SVG icons referenced by `src/ui/icons.tsx`, strips comments/metadata/whitespace,
- * and drops monochrome `_dark.svg` variants (which `icons.tsx` rewrites to `currentColor` from the
- * light variant anyway). Cuts ~375 KB from the startup-preloaded UI chunk.
+ * Splits referenced icon SVG strings into a small core set used by the first frame and the rest,
+ * loaded after start-up. Also strips comments/metadata/whitespace and drops monochrome `_dark.svg`
+ * variants (which `icons.tsx` rewrites to `currentColor` from the light variant anyway).
  */
-function iconSvgsPlugin(): Plugin {
+function iconsPlugin(eager: boolean): Plugin {
   const uiDir = path.resolve(import.meta.dirname, "src/ui");
   const iconsFile = path.join(uiDir, "icons.tsx");
   const svgRoots = [
@@ -69,10 +71,20 @@ function iconSvgsPlugin(): Plugin {
     [path.join(uiDir, "openidea"), "./openidea"],
     [path.join(uiDir, "brands"), "./brands"],
   ] as const;
-  let cachedModule: string | null = null;
+  const core = [
+    "expui/nodes/",
+    "expui/toolwindows/",
+    "expui/general/",
+    "openidea/nodes/",
+    "openidea/toolwindows/",
+    "openidea/general/",
+    "openidea/projects/",
+  ];
+  const coreFiles = new Set(["expui/fileTypes/text.svg", "expui/fileTypes/unknown.svg"]);
+  let cached: { core: string; rest: string } | null = null;
 
-  const buildModule = (): string => {
-    if (cachedModule !== null) return cachedModule;
+  const buildModules = () => {
+    if (cached) return cached;
     const iconsSource = fs.readFileSync(iconsFile, "utf8");
     const referenced = new Set<string>();
     for (const match of iconsSource.matchAll(/"([a-zA-Z0-9_@./-]+)"/g)) referenced.add(match[1]!);
@@ -80,9 +92,11 @@ function iconSvgsPlugin(): Plugin {
     const all = new Map<string, string>();
     for (const [dir, prefix] of svgRoots) collectSvgFiles(dir, prefix, all);
 
-    const bundled: Record<string, string> = {};
+    const coreIcons: Record<string, string> = {};
+    const restIcons: Record<string, string> = {};
     for (const [key, raw] of all) {
-      const rel = key.startsWith("./expui/") ? key.slice("./expui/".length) : key.slice("./".length);
+      const relWithPrefix = key.slice("./".length);
+      const rel = key.startsWith("./expui/") ? key.slice("./expui/".length) : relWithPrefix;
       const base = rel.replace(/(@20x20)?(_dark)?\.svg$/, "");
       if (!referenced.has(base)) continue;
       if (key.endsWith("_dark.svg") && !rel.startsWith("breakpoints/")) {
@@ -91,28 +105,36 @@ function iconSvgsPlugin(): Plugin {
           continue;
         }
       }
-      bundled[key] = minifySvg(raw);
+      const inCore = eager || core.some((prefix) => relWithPrefix.startsWith(prefix)) || coreFiles.has(relWithPrefix);
+      (inCore ? coreIcons : restIcons)[key] = minifySvg(raw);
     }
-    cachedModule = `export default ${JSON.stringify(bundled)};`;
-    return cachedModule;
+    cached = {
+      core: `export default ${JSON.stringify(coreIcons)};`,
+      rest: `export default ${JSON.stringify(restIcons)};`,
+    };
+    return cached;
   };
 
   return {
-    name: "openidea:icon-svgs",
+    name: "openidea:icons",
     resolveId(id) {
-      if (id === VIRTUAL_ICON_SVGS) return RESOLVED_ICON_SVGS;
+      if (id === VIRTUAL_ICONS_CORE) return RESOLVED_ICONS_CORE;
+      if (id === VIRTUAL_ICONS_REST) return RESOLVED_ICONS_REST;
       return null;
     },
     handleHotUpdate(ctx) {
       if (ctx.file === iconsFile || (ctx.file.startsWith(`${uiDir}${path.sep}`) && ctx.file.endsWith(".svg"))) {
-        cachedModule = null;
-        const mod = ctx.server.moduleGraph.getModuleById(RESOLVED_ICON_SVGS);
-        if (mod) return [mod, ...ctx.modules];
+        cached = null;
+        const invalidated = [RESOLVED_ICONS_CORE, RESOLVED_ICONS_REST]
+          .map((id) => ctx.server.moduleGraph.getModuleById(id))
+          .filter((mod) => mod !== undefined);
+        if (invalidated.length > 0) return [...invalidated, ...ctx.modules];
       }
     },
     load(id) {
-      if (id !== RESOLVED_ICON_SVGS) return null;
-      return buildModule();
+      if (id === RESOLVED_ICONS_CORE) return buildModules().core;
+      if (id === RESOLVED_ICONS_REST) return buildModules().rest;
+      return null;
     },
   };
 }
@@ -181,7 +203,7 @@ function mdxGuestBundlePlugin(): Plugin {
   };
 }
 
-export default defineConfig(() => ({
+export default defineConfig(({ mode }) => ({
   // Relative asset URLs keep both desktop bundles and reverse-proxied web deployments subpath-agnostic.
   base: "./",
   // WebKit needs the phone viewport before it paints the splash or measures the safe areas.
@@ -192,7 +214,7 @@ export default defineConfig(() => ({
         : "width=device-width, initial-scale=1.0",
     ),
   },
-  plugins: [react(), mdxGuestBundlePlugin(), iconSvgsPlugin()],
+  plugins: [iconsPlugin(mode !== "production" && mode !== "perf"), react(), mdxGuestBundlePlugin()],
   resolve: {
     alias: [
       { find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },

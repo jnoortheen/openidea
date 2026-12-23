@@ -94,9 +94,25 @@ export function lazyWhen<P extends object>(
 export function prefetchLazyComponents(): () => void {
   let cancelled = false;
   let next = 0;
+  let stopWaiting: (() => void) | undefined;
   const idle = (f: () => void) =>
     typeof requestIdleCallback === "function" ? requestIdleCallback(f, { timeout: 10_000 }) : setTimeout(f, 200);
   const step = () => {
+    if (cancelled || next >= prefetched.length) return;
+    // A hidden window pays no background download/parse/heap until it is actually shown.
+    if (document.hidden) {
+      if (!stopWaiting) {
+        const onVisible = () => {
+          if (document.hidden) return;
+          stopWaiting?.();
+          stopWaiting = undefined;
+          idle(step);
+        };
+        document.addEventListener("visibilitychange", onVisible);
+        stopWaiting = () => document.removeEventListener("visibilitychange", onVisible);
+      }
+      return;
+    }
     while (!cancelled && next < prefetched.length) {
       const entry = prefetched[next++]!;
       if (entry.when && !entry.when()) continue;
@@ -110,5 +126,6 @@ export function prefetchLazyComponents(): () => void {
   idle(step);
   return () => {
     cancelled = true;
+    stopWaiting?.();
   };
 }

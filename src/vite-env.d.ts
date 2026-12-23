@@ -5,7 +5,12 @@ declare module "virtual:mdx-guest-bundle" {
   export default bundleCode;
 }
 
-declare module "virtual:icon-svgs" {
-  const iconSvgs: Record<string, string>;
-  export default iconSvgs;
+declare module "virtual:icons-core" {
+  const icons: Record<string, string>;
+  export default icons;
+}
+
+declare module "virtual:icons-rest" {
+  const icons: Record<string, string>;
+  export default icons;
 }
