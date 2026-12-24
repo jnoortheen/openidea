@@ -47,6 +47,8 @@ pub struct Invocation {
     pub selected_paths: Vec<PathBuf>,
     /// Git menu selection captured by the invoking workbench.
     pub git_action: Option<GitActionContext>,
+    /// A destructive MCP tool call the user confirmed (or lets run without confirmation).
+    pub confirmed_tool_call: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -256,6 +258,8 @@ pub enum Prompt {
     PickDirectory { title: String, initial: Option<String> },
     #[serde(rename_all = "camelCase")]
     PickFile { title: String, save: bool, name: Option<String>, filters: Vec<PluginFileFilter> },
+    /// A host-resolved executable for a previously granted process capability.
+    ProgramPermission { path: String },
     /// The host's own question under `net:ask` (never plugin-initiated): the
     /// plugin reached an HTTPS host its manifest does not list.
     #[serde(rename_all = "camelCase")]
@@ -884,6 +888,15 @@ pub struct HttpStreamHead {
     pub id: u64,
     pub status: u16,
     pub headers: Vec<(String, String)>,
+}
+
+/// State of a plugin's process grant on this host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgramState {
+    Ready,
+    NotGranted,
+    NotApproved,
+    Changed,
 }
 
 /// What a one-off process printed (WIT `process.output`).

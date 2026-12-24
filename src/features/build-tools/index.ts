@@ -29,6 +29,7 @@ import { SbtView, sbtExpandableKeys, useSbtTree } from "./SbtView";
 import { EditStartersHost, springPom } from "./EditStarters";
 import { ExecutePopupHost } from "./ExecutePopup";
 import { pomCompletionExtension } from "./pomCompletion";
+import { pomDuplicateDependenciesExtension } from "./pomDuplicateDependencies";
 import { pomNavigationExtension } from "./pomNavigation";
 import { beforeLaunchBuildConfig, buildToolsRunAnything } from "./runAnything";
 import { versionCatalogExtension } from "./versionCatalog";
@@ -302,6 +303,10 @@ export function activate(): () => void {
     registerEditorContribution({ id: "build-tools.versionCatalog", extensions: versionCatalogExtension }),
     registerEditorContribution({ id: "build-tools.pomNavigation", extensions: pomNavigationExtension }),
     registerEditorContribution({ id: "build-tools.pomCompletion", extensions: pomCompletionExtension }),
+    registerEditorContribution({
+      id: "build-tools.pomDuplicateDependencies",
+      extensions: pomDuplicateDependenciesExtension,
+    }),
     registerRunAnythingProvider(buildToolsRunAnything),
     registerBuildToolLaunch(beforeLaunchBuildConfig),
     registerUnlinkedPom(),

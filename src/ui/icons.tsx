@@ -184,6 +184,7 @@ const ICONS = {
   "file-vue": "fileTypes/vue",
   "file-svelte": "openidea/fileTypes/svelte",
   "file-jsp": "openidea/fileTypes/jsp",
+  "file-gsp": "openidea/fileTypes/gsp",
   "file-razor": "openidea/fileTypes/razor",
   "file-freemarker": "openidea/fileTypes/freemarker",
   "file-t4": "openidea/fileTypes/t4",
@@ -1482,6 +1483,7 @@ const FILE_NAMES = table({
 
 /** Name patterns, tried in order (lower-case names). */
 const NAME_PATTERNS: readonly (readonly [RegExp, IconName])[] = [
+  [/\.(dockerignore|containerignore)$/, "file-ignored"],
   [/^(dockerfile|containerfile)[.-]/, "file-docker"],
   [/^.*compose.*\.ya?ml$/, "file-docker"],
   [/^\.env(\.|$)/, "file-dotenv"],
@@ -1504,6 +1506,7 @@ const EXT_ICONS = table({
   "file-vue": "vue",
   "file-svelte": "svelte",
   "file-jsp": "jsp jspx jspf jsph tag tagf tagx",
+  "file-gsp": "gsp",
   "file-razor": "cshtml razor",
   "file-freemarker": "ftl ftlh ftlx",
   "file-t4": "tt ttinclude",
@@ -1565,7 +1568,7 @@ const EXT_ICONS = table({
   "file-csharp": "cs csx",
   "file-fsharp": "fs fsi fsx",
   "file-swift": "swift swiftinterface",
-  "file-go": "go gotmpl tmpl",
+  "file-go": "go gotmpl tmpl gohtml",
   "file-rust": "rs",
   "file-ruby": "rb rake gemspec ru rbi jbuilder podspec erb rhtml",
   "file-lua": "lua luau rockspec",
@@ -1598,7 +1601,7 @@ const EXT_ICONS = table({
   "file-makefile": "mk mak make",
   "file-cmake": "cmake",
   "file-bazel": "bazel bzl",
-  "file-terraform": "tf tofu tfvars tftest.hcl",
+  "file-terraform": "tf tofu tfvars tfcomponent.hcl tfdeploy.hcl tftest.hcl tfmock.hcl tfquery.hcl",
   "file-hcl": "hcl nomad pkr.hcl",
   "file-http": "http rest",
   "file-regexp": "regexp",

@@ -1925,6 +1925,24 @@ mod imp {
             .collect())
     }
 
+    fn program_status(status: wit::process::ProgramStatus) -> ProgramState {
+        use wit::process::ProgramStatus;
+        match status {
+            ProgramStatus::Ready => ProgramState::Ready,
+            ProgramStatus::NotGranted => ProgramState::NotGranted,
+            ProgramStatus::NotApproved => ProgramState::NotApproved,
+            ProgramStatus::Changed => ProgramState::Changed,
+        }
+    }
+
+    pub fn program_state(program: &str, cwd: Option<&ProjectRes>) -> Result<ProgramState, Error> {
+        wit::process::program_state(program, cwd).map(program_status).map_err(error)
+    }
+
+    pub fn approve_program(program: &str) -> Result<ProgramState, Error> {
+        wit::process::approve_program(program).map(program_status).map_err(error)
+    }
+
     pub fn run_process(
         program: &str,
         args: &[String],
@@ -2781,6 +2799,19 @@ impl Child {
     }
 }
 
+/// Checks a process grant without prompting or launching it (API 1.26).
+/// As for [`run_command`], project choices override the global executable.
+pub fn program_state(program: &str, project: Option<&Project>) -> Result<ProgramState, Error> {
+    imp::program_state(program, project.map(|p| &p.inner))
+}
+
+/// From a window command or user action, ask to approve the program now
+/// on PATH for a [`ProgramState::NotApproved`] grant (API 1.26). Returns
+/// [`Error::NotFound`] if still missing and [`Error::Cancelled`] on refusal.
+pub fn approve_program(program: &str) -> Result<ProgramState, Error> {
+    imp::approve_program(program)
+}
+
 /// Runs a [`Command`] to its end (API 1.3). Its environment only adds new
 /// variables; an existing key fails with an error naming it.
 pub fn run_command(cmd: &Command, project: Option<&Project>, stdin: Option<&str>) -> Result<ProcessOutput, Error> {
@@ -3386,7 +3417,9 @@ pub fn ipc_connect(name: &str) -> Result<Connection, Error> {
 /// Executes a stable action or plugin command in the invoking window (API 1.4).
 /// Requires high-risk `ide.commands`, except for this plugin's declared commands.
 /// IDE actions return `None`; plugin commands return their result. Waiting instances
-/// cannot re-enter themselves; command nesting is bounded.
+/// cannot re-enter themselves; command nesting is bounded. A confirmed `destructive` MCP
+/// tool call may run only this plugin's own `pluginExecutor.<plugin-id>.run` and `.debug`
+/// (OpenIDEA with API 1.26).
 pub fn execute_command(id: &str, arg: Option<&str>) -> Result<Option<String>, Error> {
     imp::execute_command(id, arg)
 }
