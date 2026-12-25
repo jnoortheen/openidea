@@ -55,7 +55,12 @@ function M.render(rect, state, on_action, mouse)
     else
         local res = UI.virtual_list(cx + 12, list_y, card_w - 24, list_h, items, state.recent_list, { row_h = 30 }, mouse)
         if res.clicked_index and on_action then
-            on_action("welcome.close")
+            local chosen = items[res.clicked_index]
+            if chosen and chosen.path then
+                on_action("welcome.openProject", chosen.path)
+            else
+                on_action("welcome.close")
+            end
         end
     end
 end

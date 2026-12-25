@@ -11,6 +11,13 @@ function M.is_trusted()
     return ide.client_get(trust_key()) == true
 end
 
+function M.sync_context(state)
+    local trusted = M.is_trusted()
+    state.safe_mode = not trusted
+    ide.ctx_set("projectTrusted", trusted)
+    return trusted
+end
+
 function M.render_prompt(vw, vh, state, mouse)
     if not state.show_prompt then
         return

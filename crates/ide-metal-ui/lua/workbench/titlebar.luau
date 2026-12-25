@@ -72,6 +72,22 @@ function M.render(x, y, w, h, snap, opts, mouse)
     UI.draw_icon("vcs/branchLabel", cx + 6, cy + 6, 16, p.fg_muted, p.dark)
     UI.draw_text(cx + 26, cy + 7, branch, 13, p.fg, ui_font)
     UI.draw_icon("general/chevronDown", cx + 26 + br_text_w + 3, cy + 8, 12, p.fg_muted, p.dark)
+    cx += br_w + 8
+
+    -- 3. Back / Forward navigation buttons
+    local nav_sz = 24
+    local ny = y + math.floor((h - nav_sz) * 0.5)
+    if snap and snap.can_go_back then
+        if toolbar_icon_btn(cx, ny, nav_sz, "general/chevronLeft", false, mouse, p) then
+            action = "nav.back"
+        end
+        cx += nav_sz + 2
+    end
+    if snap and snap.can_go_forward then
+        if toolbar_icon_btn(cx, ny, nav_sz, "general/chevronRight", false, mouse, p) then
+            action = "nav.forward"
+        end
+    end
 
     -- Right toolbar cluster (right-to-left: Settings, Search, New Task, More, Debug, Run, Build)
     local btn_sz = 26
@@ -116,12 +132,17 @@ function M.render(x, y, w, h, snap, opts, mouse)
     rx -= btn_sz + 2
 
     if toolbar_icon_btn(rx, by, btn_sz, "run/debug", false, mouse, p) then
-        action = "toolwindow.run.toggle"
+        action = "toolwindow.debug.toggle"
     end
     rx -= btn_sz + 2
 
     if toolbar_icon_btn(rx, by, btn_sz, "run/run", false, mouse, p) then
-        action = "toolwindow.run.toggle"
+        action = "toolwindow.run.start"
+    end
+    rx -= btn_sz + 2
+
+    if toolbar_icon_btn(rx, by, btn_sz, "general/splitVertically", snap and snap.split_layout ~= "single", mouse, p) then
+        action = "editor.split"
     end
     rx -= btn_sz + 10
 

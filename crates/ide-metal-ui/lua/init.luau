@@ -47,6 +47,7 @@ if ide.server_info() ~= nil then
         end
     end
 end
+ProjectTrust.sync_context(STATE.trust)
 
 local function detect_tab_kind(path)
     local ext = (path:match("%.([^.]+)$") or ""):lower()
@@ -161,7 +162,7 @@ local function save_active_file()
     end
 end
 
-local function run_action(action_id)
+local function run_action(action_id, payload)
     if action_id == "search.quickOpen" then
         Search.open(STATE.search, "files")
     elseif action_id == "search.actions" then
@@ -179,6 +180,18 @@ local function run_action(action_id)
         local id = active_buf_id()
         if id then
             ide.wb_close_tab(id)
+            ide.ed_close(id)
+            STATE.editor_views[id] = nil
+            local doc_id = STATE.doc_ids[id]
+            if doc_id then
+                ide.invoke("doc_close", { doc = doc_id })
+                STATE.doc_ids[id] = nil
+            end
+            for i = #STATE.open_buf_ids, 1, -1 do
+                if STATE.open_buf_ids[i] == id then
+                    table.remove(STATE.open_buf_ids, i)
+                end
+            end
         end
     elseif action_id == "editor.find" then
         local id = active_buf_id()
@@ -321,6 +334,12 @@ local function run_action(action_id)
         ide.wb_toggle_tool_window("problems")
     elseif action_id == "toolwindow.run.toggle" then
         ide.wb_toggle_tool_window("run")
+    elseif action_id == "toolwindow.run.start" then
+        STATE.run_debug.mode = "run"
+        ide.wb_toggle_tool_window("run")
+    elseif action_id == "toolwindow.debug.toggle" then
+        STATE.run_debug.mode = "debug"
+        ide.wb_toggle_tool_window("run")
     elseif action_id == "theme.toggle" then
         ide.theme_set(ide.theme_is_dark() and "light" or "dark")
     elseif action_id == "settings.open" then
@@ -329,10 +348,27 @@ local function run_action(action_id)
         Shell.open_aux_window("clone")
     elseif action_id == "remote.connect" then
         Shell.open_aux_window("connect")
+    elseif action_id == "project.newProject" then
+        Shell.open_aux_window("new-project")
+    elseif action_id == "deploy.open" then
+        Shell.open_aux_window("deployment")
     elseif action_id == "welcome.toggle" then
         STATE.welcome.open = not STATE.welcome.open
     elseif action_id == "welcome.close" then
         STATE.welcome.open = false
+    elseif action_id == "welcome.openProject" then
+        STATE.welcome.open = false
+        if type(payload) == "string" and #payload > 0 then
+            local _, err = ide.invoke("open_project", { path = payload })
+            if not err then
+                STATE.project_opened = payload
+                STATE.project.roots = nil
+                Vcs.refresh(STATE.vcs)
+                ide.wb_notify("info", "Project Opened", payload:match("([^/]+)$") or payload)
+            else
+                ide.wb_notify("error", "Open Project Failed", tostring(err))
+            end
+        end
     elseif action_id == "project.trustPrompt" then
         STATE.trust.show_prompt = true
     elseif action_id == "toolwindow.agents.toggle" then
@@ -374,6 +410,8 @@ if not STATE.initialized then
         { id = "settings.open", title = "Open Settings...", category = "Preferences" },
         { id = "vcs.clone", title = "Clone Repository...", category = "VCS" },
         { id = "remote.connect", title = "Connect to Remote Host...", category = "Remote" },
+        { id = "project.newProject", title = "New Project from Template...", category = "File" },
+        { id = "deploy.open", title = "Deployment Sync & Upload...", category = "Tools" },
         { id = "welcome.toggle", title = "Toggle Welcome Screen", category = "View" },
         { id = "project.trustPrompt", title = "Manage Project Trust...", category = "Security" },
         { id = "toolwindow.agents.toggle", title = "Toggle AI Agents", category = "AI" },
@@ -401,12 +439,14 @@ if not STATE.initialized then
         {
             title = "File",
             submenu = {
+                { id = "project.newProject", title = "New Project..." },
                 { id = "file.openDialog", title = "Open...", key = "o", cmd = true },
                 { id = "file.save", title = "Save", key = "s", cmd = true },
                 { separator = true },
                 { id = "settings.open", title = "Settings...", key = ",", cmd = true },
                 { id = "vcs.clone", title = "Clone Repository..." },
                 { id = "remote.connect", title = "Remote Development..." },
+                { id = "deploy.open", title = "Deployment..." },
             },
         },
         {
@@ -636,6 +676,9 @@ function render(ctx)
     local id = active_buf_id()
     if id then
         local info = ide.ed_info(id)
+        if info then
+            ide.wb_set_tab_dirty(id, info.dirty == true)
+        end
         if info and info.cursors and info.cursors[1] then
             local c = info.cursors[1].head
             ide.wb_set_status_widget({

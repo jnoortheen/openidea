@@ -1375,6 +1375,16 @@ fn install_workbench_apis(
     {
         let w = wb.clone();
         ide.set(
+            "wb_set_tab_dirty",
+            lua.create_function(move |_, (tab_id, dirty): (String, bool)| {
+                w.lock().set_tab_dirty(&tab_id, dirty);
+                Ok(())
+            })?,
+        )?;
+    }
+    {
+        let w = wb.clone();
+        ide.set(
             "wb_split_editor",
             lua.create_function(move |_, direction: String| {
                 w.lock().split_editor(&direction);

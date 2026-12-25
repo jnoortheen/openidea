@@ -334,6 +334,15 @@ impl WorkbenchState {
         }
     }
 
+    pub fn set_tab_dirty(&mut self, tab_id: &str, dirty: bool) {
+        for group in &mut self.groups {
+            if let Some(tab) = group.tabs.iter_mut().find(|t| t.id == tab_id) {
+                tab.dirty = dirty;
+                break;
+            }
+        }
+    }
+
     pub fn split_editor(&mut self, direction: &str) {
         let layout = match direction {
             "vertical" => SplitLayout::Vertical,

@@ -73,24 +73,24 @@ Legend: `[x]` done · `[~]` partial (needs full parity / wiring / bug fixes) · 
 
 - [~] **Contributions & Services** (`src/workbench.rs`, `ide.wb_*`): Rust registries implemented, but `wb_toggle_pin_tab`, `wb_set_tab_color`, `wb_set_task`, `wb_finish_task`, `wb_register_tool_window` are never called in `lua/`
 - [x] **Workbench Layout** (`lua/workbench/shell.luau`): Islands frame, TitleBar, left/right/bottom tool window stripe rails & resizable docks, split EditorArea, StatusBar, optional window background image
-- [~] **Title Bar & Window Chrome** (`lua/workbench/titlebar.luau`): project badge & name, Git branch pill, Run/Debug/Search/Settings buttons — _missing Back/Forward, centered Search Everywhere pill, Split, Zen, and Theme actions; Run and Debug emit the same toggle action_
-- [~] **Editor Area** (`lua/workbench/editor_area.luau`): single & split layout, tabs with close, image/markdown views — _no breadcrumbs, no tab pinning/colors, dirty dot not synced from `EditorBuffer`, no UI trigger for split, inactive split click doesn't focus group; markdown viewer reads disk every frame and doesn't scroll_
+- [~] **Title Bar & Window Chrome** (`lua/workbench/titlebar.luau`): project badge & name, Git branch pill, Back/Forward nav, Split Editor toggle, separate Run/Debug, Search, New Task, and Settings buttons — _missing centered Search Everywhere pill, Zen, and Theme buttons_
+- [~] **Editor Area** (`lua/workbench/editor_area.luau`): single & split layout, tabs with close + live dirty dot (`wb_set_tab_dirty`), image/markdown views — _no breadcrumbs, no tab pinning/colors, inactive split click doesn't focus group; markdown viewer reads disk every frame and doesn't scroll_
 - [~] **Tool Windows** (`lua/workbench/toolwindows.luau`): stripe rails, badges, and hide work — _maximize control stubbed (`max_clicked = false`); overflow `...` and header chevron non-functional_
 - [~] **Status Bar** (`lua/workbench/statusbar.luau`): renders connection indicator, right-aligned widgets, and task progress bar — _entire bar non-interactive (`local _ = mouse`); left-aligned widgets dropped; no Luau caller populates tasks_
 - [ ] **View Modes**: `normal`, `zen`, `distraction_free` — _layout branches exist in `shell.luau`, but no button/menu/shortcut triggers `wb_set_view_mode` (and entering `zen` has no exit path)_
 - [~] **Notifications** (`lua/workbench/notifications.luau`): floating bottom-right toast stack with severity stripe and dismiss — _missing auto-dismiss timer and history panel_
-- [ ] **Auxiliary Windows** (`lua/workbench/aux_window.luau`): `diff`, `new-project`, `connect`, `deployment`, `editor` are empty placeholders; `clone` button just closes the window; only `settings > appearance` has working controls (isolated from main window)
+- [~] **Auxiliary Windows** (`lua/workbench/aux_window.luau`): `settings`, `clone` (`vcs_clone`), `connect` (`remote_current`/`remote_bootstrap_list`), `deployment` (`deploy_compare`/`deploy_upload`/`deploy_download`), and `new-project` (`scaffold_catalog`/`scaffold_create`) wired — _`diff` and detached `editor` remaining_
 
 ---
 
 ## Phase 4 — Core Code Editor (`src/editor/` → `src/editor.rs` + `lua/editor/view.luau`) — IN PROGRESS
 
 - [~] **Text Engine & Rendering** (`src/editor.rs` reusing `ide-text::Document` + `ide-core::text`):
-  - [~] Rope-backed buffer (`ide-text`), line-ending detection & `text_for_save()`, undo/redo stack, multi-cursor, click + mouse-drag selection — _missing double/triple-click selection, caret blink, auto-scroll to cursor, horizontal scroll, IME; comment/duplicate/auto-indent only apply to primary cursor_
+  - [~] Rope-backed buffer (`ide-text`), line-ending detection & `text_for_save()`, undo/redo stack, multi-cursor, click + mouse-drag + double/triple-click selection, auto-scroll to cursor — _missing caret blink, horizontal scroll, IME; comment/duplicate/auto-indent only apply to primary cursor_
   - [~] Multi-language syntax tokenizer + viewport-sliced visible lines (`ide.ed_visible_lines`) — _UTF-8 byte-safe token slicing + UTF-16 column positioning fixed; still uses single-line tokenizer rather than `ide-syntax`_
   - [x] Code folding (`ide.ed_toggle_fold`) — _collapses brace/indent blocks in `visible_lines()` using `visual_row` mapping_
   - [~] Gutter (`lua/editor/view.luau`): line numbers, clickable breakpoints, fold chevrons, `ed_set_git_marks` binding, and LSP-driven diagnostic squiggles wired — _git marks not yet populated from VCS diff_
-  - [~] In-buffer Find (`ide.ed_find`) + inline find bar — _highlights matches, hit count, and close button (re-runs `ed_find` every frame); missing next/prev navigation, jump, case/regex toggle, and replace_
+  - [~] In-buffer Find (`ide.ed_find`) + inline find bar — _highlights matches, `i/N` hit count, `<`/`>` prev/next jump + scroll, and close button; missing case/regex toggle and replace_
 - [~] **LSP Overlays** (`lua/editor/view.luau` + `lua/init.luau`): `lsp_snapshot_diagnostics` (on open/save), `lsp_hover`, and `lsp_snapshot_completion` (clickable + Up/Down/Enter/Esc) wired — _missing automatic mouse-hover trigger, signature help RPC, and live `didChange` incremental sync_
 - [~] **Navigation & Refactoring hooks**: Go to Definition (`Cmd+B` → `lsp_goto`) wired — _Back/Forward unwired (tab-only); Rename and Code Actions remaining_
 
@@ -105,9 +105,9 @@ Legend: `[x]` done · `[~]` partial (needs full parity / wiring / bug fixes) · 
 - [~] **`terminal`** (`lua/features/terminal.luau`): `term_spawn` (`TerminalOptions` + `onOutput` channel) and click-to-focus keyboard input (`term_write`) wired — _missing PTY resize, VT100/xterm cursor/escape emulation, selection/copy_
 - [~] **`code-insight` / `problems`** (`lua/features/problems.luau`): populated from `lsp_snapshot_diagnostics` on open/save with All/Errors/Warnings filter and jump-to-line — _missing live diagnostic updates on edit (`didChange`)_
 - [~] **`run` & `debugger`** (`lua/features/run_debug.luau`): `"run"` tool window registered; wired to `run_configs`/`run_start` output streaming and `debug_resume`/`debug_step`/`debug_stop` — _missing config picker, debug launch (`debug_start`), and DAP frames/variables event listeners_
-- [~] **`settings`** (`lua/workbench/aux_window.luau`): _`appearance` (dark/light, `en`/`zh`, zoom) works, persists, and propagates live to main window; search doesn't filter; keymap is 8 hardcoded rows; editor checkboxes ignore clicks; languages/tools/plugins are static placeholder text_
-- [ ] **`welcome`** (`lua/features/welcome.luau`): _lists `recent_projects()`, but clicking a project only closes the overlay; Clone/Remote/Open don't open projects_
-- [ ] **`project-trust`** (`lua/features/project_trust.luau`): _disconnected stub — `is_trusted()` never called, no startup prompt, no Safe Mode restrictions, no server `project_trust_*` RPCs_
+- [~] **`settings`** (`lua/workbench/aux_window.luau`): _live category search filter; `appearance` (dark/light, `en`/`zh`, zoom) persists & propagates live; `editor` checkboxes persist; `tools` (MCP status & tools) and `plugins` (installed list & enable/disable toggle) wired to server; keymap still static_
+- [~] **`welcome`** (`lua/features/welcome.luau`): _lists `recent_projects()` and switches projects via `open_project` on click; Clone/Remote/Open folder wizard remaining_
+- [~] **`project-trust`** (`lua/features/project_trust.luau`): _syncs `projectTrusted` context key on startup and persists trust decisions; Safe Mode enforcement & server trust RPCs remaining_
 - [x] **`app`** (`src/main.rs` + `src/macos/mod.rs`): CLI flags (`--project`, `--server`, `--ssh`, `--ui`, `--attach`, `--headless`, `--gen-bindings`), AppKit lifecycle & multi-window host
 
 ---
@@ -120,11 +120,11 @@ Legend: `[x]` done · `[~]` partial (needs full parity / wiring / bug fixes) · 
 - [~] **`http-client`** (`lua/features/http_client.luau`) — _tool window registered; wired to `http_execute`; needs headers/body editor, `.http` file parsing, and environments_
 - [ ] **`services` & `build-tools` / `build`** (`lua/features/services_build.luau`) — _unreachable (`"services"` unregistered) + pure static mock (zero RPCs)_
 - [~] **`viewers`** (`lua/workbench/editor_area.luau`) — _basic unzoomable Image viewer & unscrollable Markdown viewer (reads file every frame); PDF/Hex/CSV/Archive viewers remaining_
-- [~] **`remote-dev` & `ssh`** (`src/rpc.rs` `--ssh`) — _SSH CLI connect works; Connect aux window is an empty placeholder; host manager UI remaining_
-- [ ] **`plugins`** (98 files / 24.2k LOC) — Marketplace, Installed plugins, WIT plugin host UI extensions
-- [ ] **`deployment`** (15 files / 3.6k LOC) — SFTP/FTP/Local server mappings, upload/download, remote host browser, sync/diff
-- [ ] **`mcp`** (11 files / 0.6k LOC) — MCP server registry, status, tool inspection & permissions
-- [ ] **`templates`** (38 files / 8.7k LOC) — File & Code Templates, Live Templates, Project Templates / New Project wizard
+- [~] **`remote-dev` & `ssh`** (`src/rpc.rs` `--ssh` + `lua/workbench/aux_window.luau`) — _SSH CLI connect + Remote Development Connect window (`remote_current`, `remote_forwarded_ports`, `remote_bootstrap_list`) wired; saved host manager UI remaining_
+- [~] **`plugins`** (`lua/workbench/aux_window.luau`) — _Installed plugins list (`plugin_list`) + enable/disable toggle (`plugin_set_enabled`) wired in Settings; Marketplace (`plugin_catalog`) & WIT plugin host UI extensions remaining_
+- [~] **`deployment`** (`lua/workbench/aux_window.luau`) — _Deployment window wired to `deploy_compare`, `deploy_upload`, and `deploy_download`; server mapping editor & remote host browser remaining_
+- [~] **`mcp`** (`lua/workbench/aux_window.luau`) — _MCP server status (`mcp_server_status`) & exposed tools list (`mcp_server_tools`) wired in Settings > Tools & MCP; permissions & server config editing remaining_
+- [~] **`templates`** (`lua/workbench/aux_window.luau`) — _New Project template wizard wired to `scaffold_catalog` and `scaffold_create`; File & Live Templates remaining_
 
 ---
 

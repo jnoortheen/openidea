@@ -66,6 +66,17 @@ function M.render(rect, buf_id, view_state, mouse)
     local primary = info.cursors[1]
     local active_line = primary and primary.head.line or 0
 
+    -- Auto-scroll vertically when cursor line changes outside visible viewport
+    if view_state._last_cursor_line ~= active_line then
+        view_state._last_cursor_line = active_line
+        local target_y = active_line * line_h
+        if target_y < view_state.scroll_y then
+            view_state.scroll_y = math.max(0, target_y - line_h)
+        elseif target_y + line_h > view_state.scroll_y + rect.h then
+            view_state.scroll_y = math.min(max_scroll, target_y - rect.h + line_h * 3)
+        end
+    end
+
     -- Find matches (if inline find bar is open)
     local find_matches = {}
     if view_state.find_open and view_state.find_input and #(view_state.find_input.value or "") > 0 then
@@ -183,12 +194,28 @@ function M.render(rect, buf_id, view_state, mouse)
             end
         end
 
-        -- Click or drag in code area sets/extends cursor (Alt+Click adds multi-cursor)
+        -- Click or drag in code area sets/extends cursor (Alt+Click adds multi-cursor; 2x word, 3x line)
         if mouse and UI.hit(mouse.x, mouse.y, code_x, ly, code_w, line_h) then
             if mouse.clicked then
                 local col = math.max(0, math.floor((mouse.x - code_x + view_state.scroll_x + char_w * 0.5) / char_w))
+                local cc = mouse.click_count or 1
                 if mouse.alt then
                     ide.ed_add_cursor(buf_id, vl.line, col)
+                elseif cc >= 3 then
+                    ide.ed_set_cursor(buf_id, vl.line, 0, false)
+                    ide.ed_set_cursor(buf_id, vl.line, ide.utf16_len(vl.text), true)
+                elseif cc == 2 then
+                    local len = #vl.text
+                    local s_idx = math.min(len, col + 1)
+                    local e_idx = s_idx
+                    while s_idx > 1 and vl.text:sub(s_idx - 1, s_idx - 1):match("[%w_]") do
+                        s_idx -= 1
+                    end
+                    while e_idx <= len and vl.text:sub(e_idx, e_idx):match("[%w_]") do
+                        e_idx += 1
+                    end
+                    ide.ed_set_cursor(buf_id, vl.line, s_idx - 1, false)
+                    ide.ed_set_cursor(buf_id, vl.line, e_idx - 1, true)
                 else
                     ide.ed_set_cursor(buf_id, vl.line, col, mouse.shift == true)
                     view_state._dragging_sel = true
@@ -220,11 +247,28 @@ function M.render(rect, buf_id, view_state, mouse)
 
     -- Inline Find bar overlay
     if view_state.find_open and view_state.find_input then
-        local fw = math.min(340, rect.w - 24)
+        local fw = math.min(390, rect.w - 24)
         local fx, fy = UI.popup(rect.x + rect.w - fw - 14, rect.y + 8, fw, 38, rect.x + rect.w, rect.y + rect.h)
-        UI.input(fx + 6, fy + 5, fw - 96, 28, view_state.find_input, { placeholder = "Find in file...", icon = "general/search" }, mouse)
-        UI.draw_text(fx + fw - 84, fy + 11, tostring(#find_matches) .. " hits", 11, p.fg_muted, { font = "ui" })
-        if UI.button(fx + fw - 26, fy + 7, 20, 24, { label = "x", variant = "ghost" }, mouse) then
+        UI.input(fx + 6, fy + 5, fw - 144, 28, view_state.find_input, { placeholder = "Find in file...", icon = "general/search" }, mouse)
+        local total_hits = #find_matches
+        view_state.find_idx = math.max(1, math.min(math.max(1, total_hits), view_state.find_idx or 1))
+        local hit_str = total_hits > 0 and (tostring(view_state.find_idx) .. "/" .. tostring(total_hits)) or "0 hits"
+        UI.draw_text(fx + fw - 132, fy + 11, hit_str, 11, p.fg_muted, { font = "ui" })
+        if UI.button(fx + fw - 78, fy + 7, 22, 24, { label = "<", variant = "ghost" }, mouse) and total_hits > 0 then
+            view_state.find_idx = ((view_state.find_idx - 2) % total_hits) + 1
+            local m = find_matches[view_state.find_idx]
+            ide.ed_set_cursor(buf_id, m.line, m.start_col, false)
+            ide.ed_set_cursor(buf_id, m.line, m.end_col, true)
+            view_state.scroll_y = math.max(0, m.line * line_h - rect.h * 0.35)
+        end
+        if UI.button(fx + fw - 54, fy + 7, 22, 24, { label = ">", variant = "ghost" }, mouse) and total_hits > 0 then
+            view_state.find_idx = (view_state.find_idx % total_hits) + 1
+            local m = find_matches[view_state.find_idx]
+            ide.ed_set_cursor(buf_id, m.line, m.start_col, false)
+            ide.ed_set_cursor(buf_id, m.line, m.end_col, true)
+            view_state.scroll_y = math.max(0, m.line * line_h - rect.h * 0.35)
+        end
+        if UI.button(fx + fw - 28, fy + 7, 22, 24, { label = "x", variant = "ghost" }, mouse) then
             view_state.find_open = false
             view_state.find_input.focused = false
         end
