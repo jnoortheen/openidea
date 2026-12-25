@@ -59,7 +59,7 @@ Legend: `[x]` done · `[~]` partial (needs full parity / wiring / bug fixes) · 
 ## Phase 2 — Design System Primitives (`src/ui/` → `lua/ui/`) — IN PROGRESS
 
 - [x] **Tokens & Helpers** (`lua/ui/tokens.luau`): palette/metric lookup backed by Rust `ThemeStore`, hit-testing, truncation, styled draw wrappers
-- [~] **Layout & Navigation** (`lua/ui/layout.luau`): `split_pane` interactive; `tabs` clickable (drops overflow tabs, ignores `tab.color`, no reorder/context menu); `scrollbar_v` is visual-only (no drag/click); `breadcrumbs` unused in app
+- [~] **Layout & Navigation** (`lua/ui/layout.luau`): `split_pane`, `inset`, `vstack`, `hstack`, `card`, and `toolbar` layout helpers interactive; `tabs` clickable (drops overflow tabs, ignores `tab.color`, no reorder/context menu); `scrollbar_v` is visual-only (no drag/click); `breadcrumbs` unused in app
 - [~] **Virtualized Data Views** (`lua/ui/list.luau`): `virtual_list` & `virtual_tree` viewport-culled with click/double-click/expand — _missing keyboard navigation, wheel handling, and scrollbar dragging_
 - [~] **Inputs & Controls** (`lua/ui/controls.luau`): `button`, `checkbox`, `slider` interactive; `input` has UTF-8 codepoint-safe backspace, `Cmd+V` paste, and `Cmd+Backspace` clear — _still append-only (no caret movement/selection/IME); `select` is a trigger button with no dropdown_
 - [~] **Overlays & Popups** (`lua/ui/overlays.luau`): `popup`, `dialog`, `picker_popup` render & return clicks — _`dialog` scrim doesn't swallow clicks or handle Esc; `menu` and `tooltip` unused in app_
@@ -118,8 +118,8 @@ Legend: `[x]` done · `[~]` partial (needs full parity / wiring / bug fixes) · 
 - [~] **`github`** (`lua/features/github.luau`) — _tool window registered; wired to `gh_pr_list` and `gh_api`; needs PR detail/diff view and review actions_
 - [~] **`database`** (`lua/features/database.luau`) — _wired to `db_sources` and `db_execute` (`SqlStatement` + `DbStatementOutcome[]`); needs data source switcher, schema tree, and tabular grid_
 - [~] **`http-client`** (`lua/features/http_client.luau`) — _tool window registered; wired to `http_execute`; needs headers/body editor, `.http` file parsing, and environments_
-- [ ] **`services` & `build-tools` / `build`** (`lua/features/services_build.luau`) — _unreachable (`"services"` unregistered) + pure static mock (zero RPCs)_
-- [~] **`viewers`** (`lua/workbench/editor_area.luau`) — _basic unzoomable Image viewer & unscrollable Markdown viewer (reads file every frame); PDF/Hex/CSV/Archive viewers remaining_
+- [~] **`services` & `build-tools` / `build`** (`lua/features/services_build.luau`) — _wired to `run_list`, `build_model`, and `build_run` streaming output; Docker/K8s tree remaining_
+- [~] **`viewers`** (`lua/workbench/editor_area.luau`) — _Image viewer & cached Markdown viewer (no longer reads disk per frame); PDF/Hex/CSV/Archive viewers remaining_
 - [~] **`remote-dev` & `ssh`** (`src/rpc.rs` `--ssh` + `lua/workbench/aux_window.luau`) — _SSH CLI connect + Remote Development Connect window (`remote_current`, `remote_forwarded_ports`, `remote_bootstrap_list`) wired; saved host manager UI remaining_
 - [~] **`plugins`** (`lua/workbench/aux_window.luau`) — _Installed plugins list (`plugin_list`) + enable/disable toggle (`plugin_set_enabled`) wired in Settings; Marketplace (`plugin_catalog`) & WIT plugin host UI extensions remaining_
 - [~] **`deployment`** (`lua/workbench/aux_window.luau`) — _Deployment window wired to `deploy_compare`, `deploy_upload`, and `deploy_download`; server mapping editor & remote host browser remaining_
@@ -131,23 +131,23 @@ Legend: `[x]` done · `[~]` partial (needs full parity / wiring / bug fixes) · 
 ## Phase 7 — Tier 3 Productivity, Diagnostics & Specialized Tools
 
 - [ ] **`vim`** (18 files / 2.7k LOC) — IdeaVim modal editing
-- [ ] **`notebook`** (16 files / 3.6k LOC) — Jupyter `.ipynb` editor
+- [~] **`notebook`** (`lua/features/notebook.luau`) — _Jupyter `.ipynb` tab viewer & cell runner wired to `notebook_open`, `notebook_execute`, `notebook_interrupt`, `notebook_restart`, `notebook_save`; inline cell editing & rich outputs remaining_
 - [ ] **`analysis`** (14 files / 3.7k LOC) — Code analysis, dependency matrix, structural inspect, metrics
 - [ ] **`tools`** (18 files / 4.1k LOC) — External Tools, File Watchers, SDK/Tool downloads manager
-- [ ] **`todo`** (11 files / 2.2k LOC) — TODO/FIXME tool window, custom patterns, filters, pre-commit TODO review
+- [~] **`todo`** (`lua/features/todo.luau`) — _TODO/FIXME/HACK/XXX tool window wired to `search_start` regex streaming with filter tabs & click-to-jump; custom patterns remaining_
 - [ ] **`coverage`** (10 files / 1.4k LOC) — Test coverage runner, gutter coverage bars, coverage report tool window
 - [ ] **`profiler`** (7 files / 1.6k LOC) — CPU/Memory profiler launcher, flame graph / call tree viewer
-- [ ] **`perf`** (11 files / 0.9k LOC) — IDE performance monitor, FPS/memory HUD, diagnostics dump
+- [~] **`perf`** (`lua/features/lsp_inspector.luau`) — _runtime status & open-buffer HUD in LSP & Perf tool window; FPS/memory profiler graph remaining_
 - [ ] **`color-preview`** (9 files / 1.4k LOC) — Inline color swatches & color picker integration
 - [ ] **`logcat`** (9 files / 1.3k LOC) — Android Logcat viewer
 - [ ] **`scratch`** (6 files / 0.7k LOC) — Scratch files & scratch buffers
 - [ ] **`macros`** (5 files / 0.7k LOC) — Record/play/save editor macros
 - [ ] **`run-anything`** (4 files / 0.5k LOC) — Double-Ctrl Run Anything launcher
-- [ ] **`dependencies`** (3 files / 0.5k LOC) — Package Search / Dependency upgrade UI
+- [~] **`dependencies`** (`lua/features/languages.luau`) — _Dependencies tab wired to `dependency_versions`; upgrade actions remaining_
 - [ ] **`libraries`** (2 files / 0.5k LOC) — External Libraries / SDK source browsing
 - [ ] **`plots`** (4 files / 0.2k LOC) — Scientific / Python Plots tool window
 - [ ] **`whats-new`** (4 files / 0.4k LOC) — What's New / Release Notes tab
-- [ ] **`lsp-messages`** (1 file / 0.1k LOC) — LSP protocol inspector / message log
+- [~] **`lsp-messages`** (`lua/features/lsp_inspector.luau`) — _LSP Servers inspector (`lsp_servers`) wired; raw JSON-RPC message log remaining_
 
 ---
 
@@ -157,7 +157,7 @@ Legend: `[x]` done · `[~]` partial (needs full parity / wiring / bug fixes) · 
 - [ ] **`aspnet`** (4 files / 0.8k LOC) — ASP.NET endpoints/scaffolding
 - [ ] **`unity`** (7 files / 1.0k LOC) — Unity editor connection, play/pause, logs
 - [ ] **`graphql`** (7 files / 2.6k LOC) — GraphQL schema explorer & query runner
-- [ ] **`cucumber`** (5 files / 2.1k LOC) — Cucumber/Gherkin step navigation & runner
+- [~] **`cucumber`** (`lua/features/languages.luau`) — _Cucumber step sources (`cucumber_sources`) wired with click-to-open; test runner remaining_
 - [ ] **`python-packages`** (4 files / 1.2k LOC) — Python Packages tool window (pip/uv/conda)
 - [ ] **`python-console`** (6 files / 0.6k LOC) — Interactive Python REPL console
 - [ ] **`pytest`** (1 file / 0.2k LOC) — Pytest-specific runner integration

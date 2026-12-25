@@ -2,6 +2,7 @@
 local UI = require("ui")
 
 local M = {}
+local md_cache = {}
 
 local function render_empty_editor(x, y, w, h)
     local p = UI.palette()
@@ -91,7 +92,11 @@ local function render_group(x, y, w, h, group, is_active_group, render_editor_fn
             { radius = 6 }
         )
     elseif active_tab.kind == "markdown" then
-        local content = ide.read_file(active_tab.path) or ""
+        local content = md_cache[active_tab.path]
+        if content == nil then
+            content = ide.read_file(active_tab.path) or ""
+            md_cache[active_tab.path] = content
+        end
         UI.markdown_view(content_rect.x, content_rect.y, content_rect.w, content_rect.h, content, 0)
     elseif render_editor_fn then
         render_editor_fn(content_rect, active_tab, group)

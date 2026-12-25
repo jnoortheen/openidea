@@ -166,4 +166,99 @@ function M.breadcrumbs(x, y, w, h, segments, mouse)
     return clicked
 end
 
+--- Return a rect inset by `px` horizontally and `py` (defaults to `px`) vertically.
+function M.inset(rect, px, py)
+    local ix = px or 0
+    local iy = py or ix
+    return {
+        x = rect.x + ix,
+        y = rect.y + iy,
+        w = math.max(0, rect.w - ix * 2),
+        h = math.max(0, rect.h - iy * 2),
+    }
+end
+
+--- Vertical stack layout cursor over `rect` with `gap` spacing.
+--- Methods: `next(h)` returns `{ x, y, w, h }`; `rest()` returns remaining rect;
+--- `bottom(h)` carves from the bottom edge.
+function M.vstack(rect, gap)
+    local g = gap or 6
+    local top = rect.y
+    local bot = rect.y + rect.h
+    return {
+        next = function(h)
+            local r = { x = rect.x, y = top, w = rect.w, h = math.min(h, math.max(0, bot - top)) }
+            top += h + g
+            return r
+        end,
+        bottom = function(h)
+            local ch = math.min(h, math.max(0, bot - top))
+            bot -= ch
+            local r = { x = rect.x, y = bot, w = rect.w, h = ch }
+            bot -= g
+            return r
+        end,
+        rest = function()
+            return { x = rect.x, y = top, w = rect.w, h = math.max(0, bot - top) }
+        end,
+    }
+end
+
+--- Horizontal stack layout cursor over `rect` with `gap` spacing.
+--- Methods: `next(w)` carves from left; `right(w)` carves from right; `rest()` returns remaining rect.
+function M.hstack(rect, gap)
+    local g = gap or 6
+    local left = rect.x
+    local right = rect.x + rect.w
+    return {
+        next = function(w)
+            local cw = math.min(w, math.max(0, right - left))
+            local r = { x = left, y = rect.y, w = cw, h = rect.h }
+            left += cw + g
+            return r
+        end,
+        right = function(w)
+            local cw = math.min(w, math.max(0, right - left))
+            right -= cw
+            local r = { x = right, y = rect.y, w = cw, h = rect.h }
+            right -= g
+            return r
+        end,
+        rest = function()
+            return { x = left, y = rect.y, w = math.max(0, right - left), h = rect.h }
+        end,
+    }
+end
+
+--- Draw an Islands elevated card and return its inset content rect.
+function M.card(rect, pad, radius)
+    local p = T.palette()
+    local rad = radius or 10
+    T.fill_rect(rect.x, rect.y, rect.w, rect.h, p.bg_elev, rad)
+    T.stroke_rect(rect.x, rect.y, rect.w, rect.h, 1, p.border, rad)
+    return M.inset(rect, pad or 12)
+end
+
+--- Render a compact top toolbar inside `rect` with a bottom divider.
+--- `items` = { { id, label, variant?, right?, w? }, ... }
+--- Returns `clicked_id, body_rect`.
+function M.toolbar(rect, items, mouse, opts)
+    local Controls = require("ui/controls")
+    local p = T.palette()
+    local bar_h = (opts and opts.height) or 32
+    local bar = { x = rect.x + 8, y = rect.y + 4, w = math.max(0, rect.w - 16), h = bar_h - 8 }
+    local hs = M.hstack(bar, 6)
+    local clicked = nil
+    for _, it in ipairs(items or {}) do
+        local bw = it.w or math.max(54, ide.measure_text(it.label or "", 12, { font = "ui" }) + 18)
+        local r = it.right and hs.right(bw) or hs.next(bw)
+        if Controls.button(r.x, r.y, r.w, r.h, { label = it.label, variant = it.variant or "ghost" }, mouse) then
+            clicked = it.id
+        end
+    end
+    ide.line(rect.x, rect.y + bar_h, rect.x + rect.w, rect.y + bar_h, 1, p.border.r, p.border.g, p.border.b, p.border.a)
+    local body = { x = rect.x, y = rect.y + bar_h + 1, w = rect.w, h = math.max(0, rect.h - bar_h - 1) }
+    return clicked, body
+end
+
 return M

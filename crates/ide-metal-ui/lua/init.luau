@@ -16,6 +16,10 @@ local GitHub = require("features/github")
 local Database = require("features/database")
 local HttpClient = require("features/http_client")
 local ServicesBuild = require("features/services_build")
+local Todo = require("features/todo")
+local LspInspector = require("features/lsp_inspector")
+local Notebook = require("features/notebook")
+local Languages = require("features/languages")
 
 -- Persistent state across hot-reloads
 STATE.wb = STATE.wb or {}
@@ -33,6 +37,10 @@ STATE.github = STATE.github or {}
 STATE.database = STATE.database or {}
 STATE.http_client = STATE.http_client or {}
 STATE.services_build = STATE.services_build or {}
+STATE.todo = STATE.todo or {}
+STATE.lsp_inspector = STATE.lsp_inspector or {}
+STATE.notebooks = STATE.notebooks or {}
+STATE.languages = STATE.languages or {}
 STATE.editor_views = STATE.editor_views or {}
 STATE.open_buf_ids = STATE.open_buf_ids or {}
 STATE.doc_ids = STATE.doc_ids or {}
@@ -55,6 +63,8 @@ local function detect_tab_kind(path)
         return "image"
     elseif ext == "md" or ext == "mdx" then
         return "markdown"
+    elseif ext == "ipynb" then
+        return "notebook"
     end
     return "code"
 end
@@ -503,6 +513,30 @@ local function drain_server_events()
                         end
                     end
                 end
+            elseif cid and STATE.todo.channel_id == cid and type(payload) == "table" then
+                if payload.type == "file" and type(payload.file) == "table" then
+                    local fpath = payload.file.path or payload.file.relPath
+                    local rel = payload.file.relPath or fpath
+                    if fpath then
+                        STATE.todo.items = STATE.todo.items or {}
+                        for _, m in ipairs(payload.file.matches or {}) do
+                            local line_num = m.line or 0
+                            table.insert(STATE.todo.items, {
+                                id = fpath .. ":" .. tostring(line_num),
+                                label = (rel:match("([^/]+)$") or rel) .. ":" .. tostring(line_num + 1),
+                                secondary = m.text or rel,
+                                path = fpath,
+                                line = line_num,
+                            })
+                        end
+                    end
+                end
+            elseif cid and STATE.services_build.build_channel == cid then
+                local text = type(payload) == "table" and (payload.message or payload.line or payload.data) or payload
+                if type(text) == "string" and #text > 0 then
+                    STATE.services_build.build_lines = STATE.services_build.build_lines or {}
+                    table.insert(STATE.services_build.build_lines, text)
+                end
             elseif cid and STATE.run_debug.channel_id == cid then
                 local text = type(payload) == "table" and (payload.data or payload.text) or payload
                 if type(text) == "string" and #text > 0 then
@@ -725,11 +759,27 @@ function render(ctx)
                 HttpClient.render(rect, STATE.http_client, mouse)
             elseif tw_id == "services" then
                 ServicesBuild.render(rect, STATE.services_build, mouse)
+            elseif tw_id == "todo" then
+                Todo.render(rect, STATE.todo, function(path, line)
+                    open_file(path)
+                    local full = path:sub(1, 1) == "/" and path or (ide.project_root() .. "/" .. path)
+                    ide.ed_set_cursor(full, line, 0, false)
+                end, mouse)
+            elseif tw_id == "lsp" then
+                LspInspector.render(rect, STATE.lsp_inspector, #STATE.open_buf_ids, mouse)
+            elseif tw_id == "languages" then
+                local cur_id = active_buf_id()
+                Languages.render(rect, STATE.languages, cur_id and STATE.doc_ids[cur_id] or nil, open_file, mouse)
             else
                 UI.empty_state(rect.x, rect.y, rect.w, rect.h, tw_id, nil)
             end
         end,
         render_editor = function(rect, tab)
+            if tab.kind == "notebook" then
+                STATE.notebooks[tab.id] = STATE.notebooks[tab.id] or {}
+                Notebook.render(rect, tab.path, STATE.notebooks[tab.id], STATE.mouse)
+                return
+            end
             local vs = STATE.editor_views[tab.id] or { scroll_y = 0, scroll_x = 0 }
             STATE.editor_views[tab.id] = vs
             EditorView.render(rect, tab.id, vs, STATE.mouse)

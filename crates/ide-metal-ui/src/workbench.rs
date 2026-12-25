@@ -167,14 +167,17 @@ impl WorkbenchState {
             ("structure", "Structure", "toolwindows/structure", DockSide::Left, 30),
             ("terminal", "Terminal", "toolwindows/terminal", DockSide::Bottom, 10),
             ("problems", "Problems", "toolwindows/problems", DockSide::Bottom, 20),
+            ("todo", "TODO", "toolwindows/find", DockSide::Bottom, 22),
             ("run", "Run", "toolwindows/run", DockSide::Bottom, 25),
             ("git", "Git", "toolwindows/vcs", DockSide::Bottom, 30),
             ("services", "Services", "toolwindows/services", DockSide::Bottom, 40),
+            ("lsp", "LSP & Perf", "toolwindows/profiler", DockSide::Bottom, 50),
             ("notifications", "Notifications", "toolwindows/notifications", DockSide::Right, 10),
             ("agents", "Agents", "openidea/toolwindows/agents", DockSide::Right, 20),
             ("database", "Database", "openidea/toolwindows/database", DockSide::Right, 30),
             ("github", "GitHub", "toolwindows/pullRequests", DockSide::Right, 40),
             ("http", "HTTP Client", "fileTypes/http", DockSide::Right, 50),
+            ("languages", "Languages", "toolwindows/hierarchy", DockSide::Right, 60),
         ];
         for (id, title, icon, side, order) in defaults {
             self.register_tool_window(ToolWindowSpec {

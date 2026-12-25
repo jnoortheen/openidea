@@ -23,6 +23,11 @@ return {
     tabs = Layout.tabs,
     scrollbar_v = Layout.scrollbar_v,
     breadcrumbs = Layout.breadcrumbs,
+    inset = Layout.inset,
+    vstack = Layout.vstack,
+    hstack = Layout.hstack,
+    card = Layout.card,
+    toolbar = Layout.toolbar,
 
     -- Virtualized list & tree
     virtual_list = List.virtual_list,
