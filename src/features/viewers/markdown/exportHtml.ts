@@ -148,15 +148,13 @@ async function embedImages(root: HTMLElement, file: string, page: string): Promi
 }
 
 async function typesetMath(root: HTMLElement) {
-  const { renderMathSvg } = await import("./mathSvg");
-  for (const block of root.querySelectorAll<HTMLElement>(":scope > :has([data-math])")) {
-    renderMathSvg(block);
-    // What MathJax does not take. MathML needs neither KaTeX's stylesheet nor its fonts.
-    const rest = block.querySelectorAll("[data-math]");
-    // oxlint-disable-next-line no-await-in-loop -- loaded once, and only for such a formula
-    const katex = rest.length ? (await import("katex")).default : null;
-    for (const el of rest) {
-      el.innerHTML = katex!.renderToString(el.textContent?.trim() ?? "", {
+  const blocks = [...root.querySelectorAll<HTMLElement>(":scope > :has([data-math])")];
+  if (blocks.length === 0) return;
+  // MathML needs neither KaTeX's stylesheet nor its fonts.
+  const katex = (await import("katex")).default;
+  for (const block of blocks) {
+    for (const el of block.querySelectorAll("[data-math]")) {
+      el.innerHTML = katex.renderToString(el.textContent?.trim() ?? "", {
         displayMode: el.getAttribute("data-math") === "display",
         output: "mathml",
         throwOnError: false,

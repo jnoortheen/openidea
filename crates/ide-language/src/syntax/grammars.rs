@@ -622,6 +622,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_statement"],
         constructors: &["init"],
     },
+    #[cfg(feature = "lang-cfml")]
     Spec {
         name: "cfquery",
         language: tree_sitter_cfml::LANGUAGE_CFQUERY,
