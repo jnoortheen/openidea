@@ -422,6 +422,12 @@ export function doubleClickMenu(value: boolean | null | undefined): MenuItem[] {
   ];
 }
 
+/** Items other features add (e.g. Deployment) for the files still in the working tree. */
+function contributedItems(files: readonly FileStatus[]): MenuItem[] {
+  const items = menuGroupItems("changes", { paths: files.filter(onDisk).map((f) => stripSlash(f.path)) });
+  return items.length ? [{ kind: "separator" }, ...items] : [];
+}
+
 /** Context menu of a change list's header: the list's own actions, then the bulk ones on its files. */
 export function listMenu(id: string, active: boolean, files: readonly FileStatus[]): MenuItem[] {
   const paths = files.map((f) => stripSlash(f.path));
@@ -463,6 +469,7 @@ export function listMenu(id: string, active: boolean, files: readonly FileStatus
       : []),
     { kind: "separator" },
     { label: vcsMenuLabel(paths), submenu: gitMenuItems({ paths, file: count === 1 }) },
+    ...contributedItems(files),
   ];
 }
 
@@ -675,9 +682,6 @@ export function nodeMenu(
             ]
           : []),
       ];
-  const contributed = menuGroupItems("changes", {
-    paths: files.filter(onDisk).map((f) => stripSlash(f.path)),
-  });
   return [
     ...(canRevertResolved(paths) ? [{ kind: "action" as const, action: "vcs.revertResolved", arg: paths }] : []),
     ...(conflicted.length
@@ -741,17 +745,12 @@ export function nodeMenu(
     { kind: "action", action: "vcs.shelve", arg: paths },
     ...(staging ? [] : [stash]),
     { kind: "separator" },
-    {
-      label: "Show History",
-      icon: "history",
-      disabled: !first?.path,
-      run: () => void executeAction("vcs.showLog", { path: first?.path }),
-    },
+    { kind: "action", action: "vcs.showHistory", arg: paths.map(stripSlash), disabled: !first?.path },
     { kind: "action", action: "vcs.localHistory", arg: first?.path },
     { kind: "action", action: "vcs.annotate", arg: first?.path, label: annotateLabel(first?.path) },
     { kind: "separator" },
     { label: vcsMenuLabel(paths), submenu: gitMenuItems({ paths, file: singleFile }) },
-    ...(contributed.length ? [{ kind: "separator" as const }, ...contributed] : []),
+    ...contributedItems(files),
   ];
 }
 
@@ -779,6 +778,7 @@ function StageButton({ node, leadSelected }: { node: ChangeNode; leadSelected: b
       size="small"
       className={clsx(styles.stageButton, leadSelected && styles.stageButtonLead)}
       data-row-action=""
+      data-tooltip-delay="full"
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
@@ -1235,11 +1235,15 @@ function ChangesTreeContent({ mode, amended, runner, storageKey }: ChangesTreePr
   const toggle = useCallback((nodes: ChangeNode[]) => {
     const files = filesOf(nodes);
     const { status: st, root: r } = useVcs.getState();
-    const cur = withListDefaults(st, r ?? "", useChangelists.getState().state, useCommit.getState().checks);
+    const { checks: own, dialogList: chosen } = useCommit.getState();
+    const lists = useChangelists.getState().state;
+    // The list chosen in the Commit dialog is included by default, active or not.
+    const others = chosen ? st.filter((f) => !inDialogList(f, r ?? "", lists, chosen)) : st;
+    const next = withListDefaults(others, r ?? "", lists, own);
+    const cur = chosen ? dialogListChecks(st, r ?? "", lists, own, chosen) : new Map(next);
     const includeByDefault = workflowSettings().vcs.commit.includeChangesByDefault;
     const agg = aggregateCheck(files, cur, includeByDefault);
     const target = agg.on === files.length && !agg.indeterminate ? "none" : "all";
-    const next = new Map(cur);
     for (const f of files)
       next.set(f.path, files.length === 1 ? toggledCheck(checkOf(f, cur, includeByDefault)) : target);
     useCommit.setState({ checks: next });
@@ -1833,6 +1837,8 @@ export function CommitMessageField({
 }) {
   const git = useCommitTargetsGit();
   const message = useCommit((s) => s.message);
+  const root = useVcs((s) => s.root);
+  const messageChangelist = useCommit((s) => s.messageChangelist);
   const amend = useCommit((s) => s.amend);
   const focusTick = useCommit((s) => s.focusTick);
   const messageFocus = useCommit((s) => s.messageFocus);
@@ -1961,6 +1967,7 @@ export function CommitMessageField({
           lineHeight: editor?.lineHeight ? `${editor.lineHeight}px` : undefined,
         }}
         value={message}
+        historyKey={JSON.stringify([root, messageChangelist])}
         placeholder={tx("Commit Message")}
         ariaLabel={tx("Commit message")}
         ariaControls={completion.listboxId}

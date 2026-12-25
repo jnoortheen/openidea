@@ -140,6 +140,7 @@ enum StartedFetch {
 
 #[derive(Default)]
 struct State {
+    input_method: Option<InputMethodSnapshot>,
     capabilities: Vec<String>,
     root: Option<String>,
     other_projects: Vec<String>,
@@ -259,6 +260,7 @@ struct State {
     next_child: u64,
     refreshed: Vec<String>,
     line_marker_refreshes: Vec<(String, Option<String>)>,
+    tab_title_refreshes: Vec<(String, Option<String>)>,
     rendered_doc_refreshes: Vec<(String, Option<String>)>,
     project_view_refreshes: Vec<(String, Option<String>)>,
     project_view_selections: Vec<(String, String, bool)>,
@@ -936,6 +938,11 @@ impl MockHost {
         self.state.borrow().line_marker_refreshes.clone()
     }
 
+    /// Refresh requests recorded for editor tab titles.
+    pub fn tab_title_refreshes(&self) -> Vec<(String, Option<String>)> {
+        self.state.borrow().tab_title_refreshes.clone()
+    }
+
     /// Project roots and optional paths passed to [`crate::Project::refresh_rendered_docs`], in order.
     pub fn rendered_doc_refreshes(&self) -> Vec<(String, Option<String>)> {
         self.state.borrow().rendered_doc_refreshes.clone()
@@ -1334,6 +1341,11 @@ impl MockHost {
     /// The UI language [`crate::host::locale`] reports (`en` by default).
     pub fn set_locale(&self, tag: &str) {
         self.state.borrow_mut().locale = Some(tag.into());
+    }
+
+    /// Input source returned by the mock desktop; `None` by default.
+    pub fn set_input_method(&self, snapshot: Option<InputMethodSnapshot>) {
+        self.state.borrow_mut().input_method = snapshot;
     }
 
     /// The appearance [`crate::host::appearance`] reports ([`Appearance::Light`] by default).
@@ -2383,6 +2395,11 @@ pub mod current {
         Ok(())
     }
 
+    pub fn project_refresh_tab_titles(p: &ProjectRes, path: Option<&str>) -> Result<(), Error> {
+        with(|s| s.tab_title_refreshes.push((p.root.clone(), path.map(str::to_owned))));
+        Ok(())
+    }
+
     pub fn project_refresh_rendered_docs(p: &ProjectRes, path: Option<&str>) -> Result<(), Error> {
         with(|s| s.rendered_doc_refreshes.push((p.root.clone(), path.map(str::to_owned))));
         Ok(())
@@ -3140,6 +3157,13 @@ pub mod current {
                 s.debounce_ms.insert(kind.to_owned(), ms);
             }
             Ok(())
+        })
+    }
+
+    pub fn current_input_method() -> Result<Option<InputMethodSnapshot>, Error> {
+        with(|s| {
+            require(s, "events.input")?;
+            Ok(s.input_method.clone())
         })
     }
 

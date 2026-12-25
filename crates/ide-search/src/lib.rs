@@ -7,6 +7,7 @@
 //! unsaved editor buffers (the overlay) take precedence over disk content,
 //! and all columns are UTF-16.
 
+mod binary;
 mod engine;
 mod files;
 mod iter;
@@ -18,6 +19,7 @@ mod replace;
 mod template;
 mod words;
 
+pub use binary::is_known_binary_file;
 pub use files::{ScopeFile, scope_files};
 pub use mask::FileMask;
 pub use pattern::ScopePattern;
@@ -31,7 +33,7 @@ use grep_matcher::{Captures, Matcher};
 use ide_core::{CancellationToken, IdeError, IdeResult};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use template::Template;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
@@ -209,6 +211,18 @@ pub struct FileMatches {
     pub path: ide_core::IpcPath,
     pub rel_path: String,
     pub matches: Vec<LineMatch>,
+    /// The open document they were found in; `None` for the file on disk.
+    #[serde(default)]
+    #[specta(optional)]
+    pub doc: Option<SearchedDoc>,
+}
+
+/// An open document at the version a search read it. An edit can happen before the results reach the client, which
+/// tells from this whether they have it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct SearchedDoc {
+    pub id: ide_core::DocId,
+    pub version: u32,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, Type)]
@@ -270,6 +284,26 @@ pub fn search_filtered(
     search_in_context(root, query, filter, None, TextSource::detected(overlay), cancel, on_file)
 }
 
+/// Optional multi-wave ordering hints for [`search_prioritized`].
+///
+/// Results from earlier waves stream to `on_file` first without dropping or duplicating any file
+/// in the scope.
+pub struct SearchPriority<'a> {
+    /// Files to search first before walking the tree (e.g. currently open editor buffers).
+    /// Each path is validated against the scope, symlinks, masks, ignore rules, and path filter.
+    pub open_files: &'a [PathBuf],
+    /// Pre-discovered high-priority files (e.g. source-code files from the project index),
+    /// searched in parallel before the directory walk. Each path is validated against the scope,
+    /// symlinks, masks, ignore rules, and path filter.
+    pub indexed_priority_files: &'a [PathBuf],
+    /// When `Some(is_priority)` and no positive `include` mask is set, files accepted by
+    /// `is_priority` are searched immediately during the disk walk while other text files are
+    /// deferred (up to a bounded memory budget) to a final parallel pass after the walk finishes.
+    /// Set to `None` when [`Self::indexed_priority_files`] already covers the priority files or
+    /// when walking excluded trees.
+    pub defer_non_priority: Option<&'a (dyn Fn(&Path) -> bool + Sync)>,
+}
+
 /// [`search_filtered`] honouring [`SearchQuery::context`] with the comments and
 /// string literals `literals` finds; without it every match is plain code.
 pub fn search_in_context(
@@ -278,6 +312,23 @@ pub fn search_in_context(
     filter: Option<PathFilter<'_>>,
     literals: Option<Literals<'_>>,
     text: TextSource<'_>,
+    cancel: &CancellationToken,
+    on_file: &(dyn Fn(FileMatches) + Sync),
+) -> IdeResult<SearchSummary> {
+    search_prioritized(root, query, filter, literals, text, None, cancel, on_file)
+}
+
+/// [`search_in_context`] with optional multi-wave prioritization: open files and source code
+/// stream before other text files (data, localization, serialized assets) while keeping full
+/// search completeness and deduplication.
+#[allow(clippy::too_many_arguments)]
+pub fn search_prioritized(
+    root: &Path,
+    query: &SearchQuery,
+    filter: Option<PathFilter<'_>>,
+    literals: Option<Literals<'_>>,
+    text: TextSource<'_>,
+    priority: Option<SearchPriority<'_>>,
     cancel: &CancellationToken,
     on_file: &(dyn Fn(FileMatches) + Sync),
 ) -> IdeResult<SearchSummary> {
@@ -298,6 +349,7 @@ pub fn search_in_context(
         ignore_rules: !query.include_excluded,
         max_file_bytes: query.skip_large_files.then_some(MAX_CODE_INSIGHT_FILE_BYTES),
         text,
+        priority,
         cancel,
         on_file,
     })

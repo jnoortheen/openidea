@@ -395,6 +395,10 @@ mod imp {
         wit::editor::refresh_line_markers(p, path).map_err(error)
     }
 
+    pub fn project_refresh_tab_titles(p: &ProjectRes, path: Option<&str>) -> Result<(), Error> {
+        wit::editor::refresh_tab_titles(p, path).map_err(error)
+    }
+
     pub fn project_refresh_rendered_docs(p: &ProjectRes, path: Option<&str>) -> Result<(), Error> {
         wit::editor::refresh_rendered_docs(p, path).map_err(error)
     }
@@ -846,6 +850,18 @@ mod imp {
     pub fn subscribe_paths_with_options(kind: &str, options: &crate::SubscriptionOptions) -> Result<(), Error> {
         let opts = wit::events::SubscriptionOptions { globs: options.globs.clone(), debounce_ms: options.debounce_ms };
         wit::events::subscribe_paths_with_options(kind, &opts).map_err(error)
+    }
+
+    pub fn current_input_method() -> Result<Option<InputMethodSnapshot>, Error> {
+        wit::events::current_input_method()
+            .map(|snapshot| {
+                snapshot.map(|s| InputMethodSnapshot {
+                    source_id: s.source_id,
+                    language: s.language,
+                    ime_open: s.ime_open,
+                })
+            })
+            .map_err(error)
     }
 
     pub fn subscribe(k: EventKind) -> Result<(), Error> {
@@ -2340,6 +2356,12 @@ impl Project {
         imp::project_refresh_rendered_docs(&self.inner, path)
     }
 
+    /// Invalidate cached editor tab titles for one project-relative file, or all
+    /// matching open files in this project (API 1.26).
+    pub fn refresh_tab_titles(&self, path: Option<&str>) -> Result<(), Error> {
+        imp::project_refresh_tab_titles(&self.inner, path)
+    }
+
     /// Applies versioned edits to an explicitly named open document. Returns
     /// [`Error::Stale`] without writing when its version changed.
     pub fn apply_document_edits(&self, path: &str, version: u64, edits: &[TextEdit]) -> Result<u64, Error> {
@@ -3160,6 +3182,14 @@ pub fn subscribe_paths(kind: &str, globs: &[&str]) -> Result<(), Error> {
 /// Requires `events`. Register during activation before the events you want to observe (API 1.18).
 pub fn subscribe_paths_with_options(kind: &str, options: &crate::SubscriptionOptions) -> Result<(), Error> {
     imp::subscribe_paths_with_options(kind, options)
+}
+
+/// Samples the invoking window's current native input source under `events.input` (API 1.26).
+/// Does not subscribe or switch anything. Returns `None` for startup without a window,
+/// a window without focus, and hosts that do not support the read, including a
+/// remote project's server.
+pub fn current_input_method() -> Result<Option<InputMethodSnapshot>, Error> {
+    imp::current_input_method()
 }
 
 /// Delivers `kind` events to [`crate::Plugin::handle_events`] for the rest of

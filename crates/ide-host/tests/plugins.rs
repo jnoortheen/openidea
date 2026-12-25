@@ -165,7 +165,7 @@ impl PluginWorkspace for TestWorkspace {
         Ok(ide_plugin::TextSearch { matches, limit_hit: summary.limit_hit })
     }
     fn buffer_text(&self, path: &Path) -> Option<String> {
-        if path.ends_with("event-barrier.txt") {
+        if path.ends_with("event-barrier.txt") || path.ends_with("routes.txt") {
             let gate = self.event_read_gate.lock().take();
             if let Some((entered, release)) = gate {
                 entered.send(()).unwrap();
@@ -6210,6 +6210,27 @@ fn invalid_plugin_icons_refuse_the_package() {
 }
 
 #[test]
+fn endpoint_scan_can_outlast_two_seconds_within_the_host_budget() {
+    let f = fixture(Limits::default());
+    std::fs::write(f.project.join("routes.txt"), "/slow\n").unwrap();
+    f.install(&sample("endpoints"));
+    let (entered, reading) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    *f.workspace.event_read_gate.lock() = Some((entered, released));
+
+    std::thread::scope(|scope| {
+        let scan = scope.spawn(|| f.host.endpoints("test.endpoints", &f.project).unwrap());
+        // Hold the plugin's project read past the old deadline, before the host validates the list.
+        reading.recv_timeout(Duration::from_secs(10)).unwrap();
+        std::thread::sleep(Duration::from_millis(2200));
+        release.send(()).unwrap();
+        let routes = scan.join().unwrap();
+        assert_eq!(routes.len(), 1);
+        assert_eq!(routes[0].path, "/slow");
+    });
+}
+
+#[test]
 fn endpoint_exports_refresh_matching_files_and_follow_plugin_lifecycle() {
     let f = fixture(Limits { idle_timeout: Some(Duration::from_millis(50)), ..Limits::default() });
     let routes = f.project.join("routes.txt");
@@ -7428,10 +7449,10 @@ fn api14_denies_new_privileges_and_requires_an_invoking_window() {
     assert!(own.contains("recursive") && !own.contains("not granted"), "{own}");
     f.host.set_capability("api14", "secrets", true).unwrap();
     f.run("api14", "secret", Some(" raw value ")).unwrap();
-    assert_eq!(f.host.declared_secret("api14", "token"), Some(" raw value ".into()));
+    assert_eq!(f.host.declared_secret(None, "api14", "token"), Some(" raw value ".into()));
     assert!(f.run("api14", "undeclared-secret", Some("value")).unwrap_err().contains("undeclared"));
     f.run("api14", "delete-secret", None).unwrap();
-    assert_eq!(f.host.declared_secret("api14", "token"), None);
+    assert_eq!(f.host.declared_secret(None, "api14", "token"), None);
 }
 
 #[test]
@@ -7442,28 +7463,38 @@ fn remote_secret_requests_need_an_enabled_plugin_with_the_secrets_grant() {
     f.host.set_capability("api14", "secrets", true).unwrap();
     f.run("api14", "secret", Some("stored")).unwrap();
     let write = |value: &str| {
-        f.host.remote_secret_write(SecretWrite {
-            plugin: "api14".into(),
-            name: "token".into(),
-            value: Some(value.into()),
-        })
+        f.host.remote_secret_write(
+            None,
+            SecretWrite { plugin: "api14".into(), name: "token".into(), value: Some(value.into()) },
+        )
     };
-    assert_eq!(f.host.declared_secret("api14", "token").as_deref(), Some("stored"));
+    assert_eq!(f.host.declared_secret(None, "api14", "token").as_deref(), Some("stored"));
 
     f.host.set_capability("api14", "secrets", false).unwrap();
-    assert_eq!(f.host.declared_secret("api14", "token"), None);
+    assert_eq!(f.host.declared_secret(None, "api14", "token"), None);
     assert!(write("other").is_err());
 
     f.host.set_capability("api14", "secrets", true).unwrap();
     f.host.set_enabled("api14", false).unwrap();
-    assert_eq!(f.host.declared_secret("api14", "token"), None);
+    assert_eq!(f.host.declared_secret(None, "api14", "token"), None);
     assert!(write("other").is_err());
     let begin = AuthRequest { plugin: "api14".into(), operation: AuthOperation::Begin { path: "/cb".into(), port: 0 } };
-    assert!(f.host.remote_auth("main", begin).is_err());
+    assert!(f.host.remote_auth(None, "main", begin).is_err());
 
     f.host.set_enabled("api14", true).unwrap();
-    assert_eq!(f.host.declared_secret("api14", "token").as_deref(), Some("stored"));
-    assert_eq!(f.host.declared_secret("missing", "token"), None);
+    assert_eq!(f.host.declared_secret(None, "api14", "token").as_deref(), Some("stored"));
+    assert_eq!(f.host.declared_secret(None, "missing", "token"), None);
+
+    // Off for one remote project only: its server gets nothing, another project's still does.
+    let (off, on) = (Some("[\"off\",\"/app\"]"), Some("[\"on\",\"/app\"]"));
+    f.host.set_enabled_for_project("api14", off.unwrap(), Some(false), false).unwrap();
+    assert_eq!(f.host.declared_secret(off, "api14", "token"), None);
+    assert_eq!(f.host.declared_secret(on, "api14", "token").as_deref(), Some("stored"));
+    let request = || SecretWrite { plugin: "api14".into(), name: "token".into(), value: Some("other".into()) };
+    assert!(f.host.remote_secret_write(off, request()).is_err());
+    let begin = AuthRequest { plugin: "api14".into(), operation: AuthOperation::Begin { path: "/cb".into(), port: 0 } };
+    assert!(f.host.remote_auth(off, "main", begin).is_err());
+    assert!(f.host.remote_secret_write(on, request()).is_ok());
 }
 
 /// `net.fetch-stream`: the body is read as it arrives, so a plugin gets the

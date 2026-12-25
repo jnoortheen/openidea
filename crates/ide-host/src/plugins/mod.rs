@@ -289,6 +289,8 @@ struct Batches {
     running: Option<BTreeSet<EventKind>>,
     files_pending: HashMap<FilesQueueKey, PendingFiles>,
     running_token: Option<Arc<()>>,
+    /// The instance and window (with its project) that last got `window-focused`.
+    focused: Option<(std::sync::Weak<Actor>, FilesQueueKey)>,
 }
 
 type FilesQueueKey = (Option<String>, Option<PathBuf>);
@@ -411,6 +413,10 @@ pub struct InstallPreview {
     pub needs_consent: bool,
 }
 
+/// Snapshot reader installed by the local desktop. The caller supplies only its own window id.
+pub type InputMethodReader =
+    Arc<dyn Fn(&str) -> Result<Option<ide_plugin::InputMethodSnapshot>, ide_plugin::HostError> + Send + Sync>;
+
 type ProjectPolicy = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
 /// (plugin, window) of a batch of workbench events.
 type QueueKey = (String, Option<String>);
@@ -492,6 +498,7 @@ pub struct PluginHost {
     announced_theme: Mutex<Option<ActiveTheme>>,
     /// [`PluginLanguages::revision`] last announced with `LanguagesChanged`.
     announced_languages: AtomicU64,
+    announced_tab_titles: AtomicU64,
     /// [`skills::PluginSkills::revision`] last announced to open projects.
     announced_skills: AtomicU64,
     /// (plugin id, `process:` capability) → the approved program; read by the
@@ -669,6 +676,7 @@ impl PluginHost {
             fired_activations: Mutex::new(Vec::new()),
             announced_theme: Mutex::new(None),
             announced_languages: AtomicU64::new(0),
+            announced_tab_titles: AtomicU64::new(0),
             announced_skills: AtomicU64::new(0),
             pins,
         };
@@ -1248,6 +1256,11 @@ impl PluginHost {
     /// The light/dark appearance of the windows' theme, as `appearance()` reports it to plugin code.
     pub fn set_ui_appearance(&self, appearance: ide_plugin::Appearance) {
         *self.shared.appearance.write() = appearance;
+    }
+
+    /// Register a local desktop reader; remote and headless hosts leave it unset.
+    pub fn set_input_method_reader(&self, reader: InputMethodReader) {
+        *self.shared.input_method_reader.write() = Some(reader);
     }
 
     pub fn ui_appearance(&self) -> ide_plugin::Appearance {
@@ -2616,6 +2629,10 @@ impl PluginHost {
     /// events, and ignores context writes of commands still running for it.
     pub fn forget_client(&self, label: &str) {
         self.queues.lock().retain(|(_, client), _| client.as_deref() != Some(label));
+        // A new window under this label is focused anew.
+        for plugin in self.plugins.read().values() {
+            plugin.batches.lock().focused.take_if(|(_, (client, _))| client.as_deref() == Some(label));
+        }
         self.shared.external_watches.remove_client(label);
         self.shared.forget_client(label);
         self.close_reviews(label);
@@ -3185,6 +3202,7 @@ impl PluginHost {
                                 e,
                                 WorkbenchEvent::Scheduled
                                     | WorkbenchEvent::Timer(_)
+                                    | WorkbenchEvent::WindowFocused
                                     | WorkbenchEvent::WatchedFilesChanged(_)
                             )
                         })
@@ -3301,6 +3319,8 @@ impl PluginHost {
                         | EventKind::DiffReviewAction
                         | EventKind::AgentLimitsChanged
                         | EventKind::Timer
+                        // Each window gets its own.
+                        | EventKind::WindowFocused
                 )
             })
     }
@@ -3357,9 +3377,24 @@ impl PluginHost {
             git_action: None,
             confirmed_tool_call: false,
         };
+        let mailbox_key = (client.clone(), invocation.workspace_root.clone());
+        {
+            // Windows report every focus: an instance hears about one again only after another.
+            let mut batches = plugin.batches.lock();
+            let focus = (Arc::downgrade(&actor), mailbox_key.clone());
+            queue.events.retain(|e| {
+                !matches!(e, WorkbenchEvent::WindowFocused)
+                    || batches
+                        .focused
+                        .replace(focus.clone())
+                        .is_none_or(|(owner, key)| !owner.ptr_eq(&focus.0) || key != focus.1)
+            });
+        }
+        if queue.events.is_empty() {
+            return activated;
+        }
         let kinds: BTreeSet<EventKind> = queue.events.iter().map(WorkbenchEvent::kind).collect();
         let filesystem = kinds.contains(&EventKind::FilesChanged);
-        let mailbox_key = (client.clone(), invocation.workspace_root.clone());
         let mut ordinary = None;
         let token = Arc::new(());
         {
@@ -4332,6 +4367,10 @@ impl PluginHost {
         }
         self.emit(None, PluginEvent::CommandsChanged);
         self.flush_extension_changes();
+        let tab_titles = self.providers.tab_title_revision();
+        if self.announced_tab_titles.swap(tab_titles, Ordering::AcqRel) != tab_titles {
+            self.emit(None, PluginEvent::TabTitleProvidersChanged);
+        }
         let languages = self.languages.revision();
         if self.announced_languages.swap(languages, Ordering::AcqRel) != languages {
             self.emit(None, PluginEvent::LanguagesChanged);
@@ -4795,6 +4834,7 @@ fn placeholder_manifest(dir: &Path) -> Manifest {
         capabilities: Default::default(),
         depends: Vec::new(),
         extension_points: Vec::new(),
+        exports: Vec::new(),
         contributes: Default::default(),
     }
 }
