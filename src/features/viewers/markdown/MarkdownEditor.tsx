@@ -1545,7 +1545,9 @@ function MarkdownPreview({
       setPreviewHighlight(FIND_HIGHLIGHT, root, current ? ranges.filter((r) => r !== current) : ranges);
       setPreviewHighlight(FIND_CURRENT_HIGHLIGHT, root, current ? [current] : []);
     };
+    let editorSelectionShown = false;
     const applySelection = () => {
+      editorSelectionShown = false;
       if (!highlightSelection) {
         publishPreviewSelection(path, "");
         setPreviewHighlight(SELECTION_MATCH_HIGHLIGHT, root, []);
@@ -1560,9 +1562,14 @@ function MarkdownPreview({
       publishPreviewSelection(path, "");
       if (editorSelection) {
         setPreviewHighlight(SELECTION_MATCH_HIGHLIGHT, root, selectionMatchesInNode(root, editorSelection, null));
+        editorSelectionShown = true;
         return;
       }
       setPreviewHighlight(SELECTION_MATCH_HIGHLIGHT, root, []);
+    };
+    // Selecting in the source editor fires this too, for each step of a drag.
+    const onSelectionChange = () => {
+      if (!editorSelectionShown || previewSelectionOf(root)) applySelection();
     };
     const applyAll = () => {
       applySelection();
@@ -1577,13 +1584,13 @@ function MarkdownPreview({
       timer = setTimeout(applyAll, 120);
     });
     observer.observe(root, { subtree: true, childList: true, characterData: true });
-    document.addEventListener("selectionchange", applySelection);
+    document.addEventListener("selectionchange", onSelectionChange);
     root.addEventListener("toggle", applyAll, true);
     return () => {
       if (observer.takeRecords().length) invalidatePreviewIndex(root);
       observer.disconnect();
       clearTimeout(timer);
-      document.removeEventListener("selectionchange", applySelection);
+      document.removeEventListener("selectionchange", onSelectionChange);
       root.removeEventListener("toggle", applyAll, true);
     };
   }, [markup, path, shown, sync, find, editorSelection, highlightSelection, setPreviewHighlight]);

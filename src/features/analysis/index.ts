@@ -8,6 +8,7 @@ import { registerActions } from "@/platform/actions";
 import { provideRulePrompt } from "@/platform/inspectionControls";
 import { useProject } from "@/platform/project";
 import { lazyComponent } from "@/ui";
+import { isSwitchingTransport, projectLocation } from "@/platform/remote";
 import { promptInput } from "@/workbench/inputDialogs";
 import { registerOverlay, registerToolWindow } from "@/workbench/contributions";
 import {
@@ -25,17 +26,22 @@ const DuplicatesHeaderActions = lazyComponent<{ id: string }>(() =>
   import("./DuplicatesView").then((m) => m.DuplicatesHeaderActions),
 );
 import { pythonInheritanceExtension } from "./inheritanceInspections";
-import { installInspectionProfileSync, resetInspection, runInspection } from "./inspect";
+import { installInspectionProfileSync, installInspectionReports, resetInspection, runInspection } from "./inspect";
 import { defaultScope } from "./scope";
 import { InspectionHeaderActions, InspectionView, useInspectionHeaderMenu } from "./InspectionView";
 
 export function activate(): () => void {
+  let location = projectLocation(useProject.getState().project?.root);
   const disposers = [
     registerEditorContribution({ id: "analysis.python-inheritance", extensions: pythonInheritanceExtension }),
     installInspectionProfileSync(),
+    installInspectionReports(),
     provideRulePrompt(promptInput),
     useProject.subscribe((s, prev) => {
-      if (s.project?.root === prev.project?.root) return;
+      const from = location;
+      location = projectLocation(s.project?.root);
+      // Another host can have a project at the same path.
+      if (s.project?.root === prev.project?.root && (location === from || isSwitchingTransport())) return;
       resetInspection();
       resetDuplicates();
     }),

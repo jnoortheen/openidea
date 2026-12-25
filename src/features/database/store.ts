@@ -82,7 +82,7 @@ import type { DiagramData } from "./erDiagram";
 import type { ExportData, ExportFormat } from "./export";
 import { canDrop, type DbObjectRef } from "./objects";
 import type { SqlCatalog } from "./sql/complete";
-import { nameMatcher, sqlDriverOf } from "./sql/dialect";
+import { nameMatcher, sqlDriverOf, type SqlDriver } from "./sql/dialect";
 import { formatted } from "./sql/format";
 import { lex, type Token } from "./sql/lexer";
 import { bindParams, findParams, unbindRange } from "./sql/params";
@@ -2763,9 +2763,21 @@ export function readableDdl(text: string, driver: DbDriver | undefined): string 
   return driver === "sqlite" ? formatted(text, driver) : text;
 }
 
+/** Writes a generated DDL file next to the console: on the project host in a remote window
+ * (`db_export_file` stays in the desktop shell, where the console's path does not exist), on
+ * this machine otherwise. */
+async function writeDdlFile(path: string, text: string): Promise<void> {
+  if (isRemoteWindow()) {
+    // Create Patch's writer: it replaces a file in one step, so a failed write keeps the old one.
+    await call(commands.vcsWritePatch(path, text, null));
+    return;
+  }
+  await call(commands.dbExportFile(path, text));
+}
+
 /** Writes a generated DDL file; its file lives outside the project, so an open editor is reloaded here. */
 async function writeDdl(path: string, text: string): Promise<void> {
-  await call(commands.dbExportFile(path, text));
+  await writeDdlFile(path, text);
   await executeActionQuietly("file.reloadFromDisk", [path]);
 }
 
@@ -3235,7 +3247,7 @@ export async function openObjectDdl(id: string, schema: string, kind: DbObjectKi
     if (console === null) return openDialog({ kind: "ddlPreview", text });
     const safe = (s: string) => s.replace(/[^\w.-]+/g, "_");
     const path = console.replace(/[^\\/]*$/, `${safe(schema)}.${safe(name)}.sql`);
-    await call(commands.dbExportFile(path, text));
+    await writeDdlFile(path, text);
     bindConsole(path, id);
     await editorService().openFile(path, { focus: true });
   } catch (e) {
@@ -3583,11 +3595,15 @@ async function loadConsoleAllRows(
 }
 
 /** `SELECT COUNT(*)` over a query, for queries that can be a subquery. */
-function countQuery(text: string, driver: DbDriver): string | null {
-  if (!/^\s*(\(|select\b|with\b|values\b|table\b)/i.test(text)) return null;
+function countQuery(text: string, driver: SqlDriver): string | null {
   const query = text.trim();
+  const { tokens } = lex(query, driver);
+  const first = tokens[0];
+  const canWrap =
+    first?.text === "(" || (first?.kind === "word" && ["SELECT", "WITH", "VALUES", "TABLE"].includes(first.upper));
+  if (!canWrap) return null;
   const { lead, counted, tail } =
-    driver === "sqlServer" ? sqlServerCount(query) : { lead: "", counted: query, tail: "" };
+    driver === "sqlServer" ? sqlServerCount(query, tokens) : { lead: "", counted: query, tail: "" };
   // `)` on its own line: a trailing line comment (`… from t -- note`) would swallow it.
   return `${lead}select count(*) from (\n${counted}\n) q${tail}`;
 }
@@ -3597,10 +3613,10 @@ function countQuery(text: string, driver: DbDriver): string | null {
  * neither a leading WITH (CTEs start a statement) nor an OPTION clause (it ends one), nor an ORDER BY
  * without TOP, OFFSET or FOR XML / JSON (error 1033); such an ORDER BY does not change the count.
  */
-function sqlServerCount(query: string): { lead: string; counted: string; tail: string } {
+function sqlServerCount(query: string, tokens: readonly Token[]): { lead: string; counted: string; tail: string } {
   const outer: Token[] = [];
   let depth = 0;
-  for (const t of lex(query, "sqlServer").tokens) {
+  for (const t of tokens) {
     if (t.text === ")") depth = Math.max(0, depth - 1);
     else if (depth === 0) outer.push(t);
     if (t.text === "(") depth++;
@@ -3624,18 +3640,21 @@ function sqlServerCount(query: string): { lead: string; counted: string; tail: s
   };
 }
 
-const resultDriver = (tab: ResultTab): DbDriver => sourceById(tab.sourceId)?.driver ?? "sqlite";
+function resultCountQuery(tab: ResultTab): string | null {
+  return pageable(tab) ? countQuery(tab.outcome.statement.text, sqlDriverOf(sourceById(tab.sourceId))) : null;
+}
 
 /** Whether the rows of result tab `tab` can be counted. */
 export function countable(tab: ResultTab): boolean {
-  return pageable(tab) && countQuery(tab.outcome.statement.text, resultDriver(tab)) !== null;
+  return resultCountQuery(tab) !== null;
 }
 
 /** Counts the rows of result tab `tabId`'s whole query (the pager's "of 501+"). */
 export async function countResult(tabId: number): Promise<number | null> {
   const tab = findResult(tabId);
-  if (!tab || tab.busy || !countable(tab)) return null;
-  const text = countQuery(tab.outcome.statement.text, resultDriver(tab))!;
+  if (!tab || tab.busy) return null;
+  const text = resultCountQuery(tab);
+  if (text === null) return null;
   patchResult(tabId, { busy: true });
   try {
     const [outcome] = await run(
