@@ -11,15 +11,22 @@ function M.ensure_started(state)
     end
     local chan = ide.next_channel_id()
     local res, err = ide.invoke("term_spawn", {
-        cwd = ide.project_root(),
-        cols = 120,
-        rows = 24,
-        onData = chan,
+        options = {
+            cwd = ide.project_root(),
+            shell = nil,
+            args = {},
+            env = {},
+            cols = 120,
+            rows = 24,
+        },
+        onOutput = chan,
     })
     if not err and type(res) == "table" and res.id then
         state.term_id = res.id
         state.channel_id = chan
         state.lines = { "" }
+    elseif err then
+        table.insert(state.lines, "Terminal error: " .. tostring(err))
     end
 end
 
@@ -49,6 +56,7 @@ function M.send_input(state, data)
 end
 
 function M.render(rect, state, mouse)
+    state.last_rect = rect
     state.lines = state.lines or { "Terminal idle (click Start or connect openidea-server)" }
     state.console = state.console or { scroll_y = 0 }
 

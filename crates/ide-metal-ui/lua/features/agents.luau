@@ -12,13 +12,47 @@ function M.send_prompt(state)
     table.insert(state.messages, { role = "user", text = text })
     state.prompt.value = ""
 
-    local res, err = ide.invoke("agent_send", { prompt = text })
-    if err then
-        table.insert(state.messages, { role = "assistant", text = "Agent server offline: " .. tostring(err) })
-    elseif type(res) == "table" and res.reply then
-        table.insert(state.messages, { role = "assistant", text = tostring(res.reply) })
+    local prompt_obj = { text = text, files = {}, images = {} }
+    if not state.task_id then
+        local provider = state.provider
+        if not provider then
+            local providers, perr = ide.invoke("agent_providers", {})
+            if not perr and type(providers) == "table" and providers[1] and providers[1].id then
+                provider = providers[1].id
+                state.provider = provider
+            else
+                provider = "claude"
+            end
+        end
+        local res, err = ide.invoke("agent_create", {
+            request = {
+                projectRoot = ide.project_root(),
+                prompt = prompt_obj,
+                provider = provider,
+                config = {},
+                isolation = "local",
+                base = nil,
+            },
+        })
+        if err then
+            table.insert(state.messages, { role = "assistant", text = "Agent error: " .. tostring(err) })
+        elseif type(res) == "table" and res.id then
+            state.task_id = res.id
+            table.insert(state.messages, { role = "assistant", text = "Started agent session `" .. tostring(res.id) .. "`." })
+        else
+            table.insert(state.messages, { role = "assistant", text = "Agent task created." })
+        end
     else
-        table.insert(state.messages, { role = "assistant", text = "Request dispatched to agent." })
+        local _, err = ide.invoke("agent_prompt", {
+            task = state.task_id,
+            prompt = prompt_obj,
+            now = true,
+        })
+        if err then
+            table.insert(state.messages, { role = "assistant", text = "Agent error: " .. tostring(err) })
+        else
+            table.insert(state.messages, { role = "assistant", text = "Prompt sent to session `" .. tostring(state.task_id) .. "`." })
+        end
     end
 end
 

@@ -61,9 +61,18 @@ function M.refresh(state)
             state.search_channel = chan
             state.items = {}
             ide.invoke("search_start", {
-                requestId = req,
-                query = q,
-                onMatch = chan,
+                request = req,
+                query = {
+                    pattern = q,
+                    isRegex = false,
+                    caseSensitive = false,
+                    wholeWord = false,
+                    include = {},
+                    exclude = {},
+                    scope = { kind = "project" },
+                    maxMatches = 200,
+                },
+                onEvent = chan,
             })
         end
     end

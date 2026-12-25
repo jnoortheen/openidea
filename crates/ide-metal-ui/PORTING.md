@@ -9,119 +9,118 @@
 
 - Core layers: **760 files / ~156.4k LOC** (`platform`, `styles`, `ui`, `editor`, `workbench`, `phone`)
 - Feature modules: **58 features / 1,963 files / ~509.1k LOC** (`src/features/*`)
-- Already prototyped in `crates/ide-metal-ui`: Metal renderer + CoreText glyph atlas, AppKit window/input/clipboard, `openidea-server` JSON-RPC + SSH connect, Luau hot-reload, basic project tree, basic VCS status, single-pane editor with syntax/selection/find/hover/completion/goto, Quick Open, Find in Files, and basic terminal drawer.
+- Current state in `crates/ide-metal-ui`: Metal renderer + CoreText glyph/SVG/image atlases, AppKit window/input/clipboard, `openidea-server` JSON-RPC + SSH connect, Luau hot-reload, Islands workbench shell, single-pane `ide-text` rope editor, basic project tree, and Search Everywhere (Files/Actions). Many Phase 3–6 items exist as thin shells or have broken/unwired RPCs (audited below).
 
-Legend: `[x]` done · `[~]` partial (needs full parity) · `[ ]` not started.
+Legend: `[x]` done · `[~]` partial (needs full parity / wiring / bug fixes) · `[ ]` not started (or stubbed/non-functional).
 
 ---
 
-## Phase 0 — Native Host, Renderer & Luau Runtime (`crates/ide-metal-ui`) — COMPLETE
+## Phase 0 — Native Host, Renderer & Luau Runtime (`crates/ide-metal-ui`) — IN PROGRESS
 
-- [x] **Renderer & Typography**
-  - [x] Proportional UI font + monospace code font + bold/italic styles in `src/macos/glyph_atlas.rs` (2048² atlas, `FontStyle`)
-  - [x] Exact text measurement API (`ide.measure_text`) exposed to Luau
+- [~] **Renderer & Typography**
+  - [~] Proportional UI font + monospace code font + bold/italic styles in `src/macos/glyph_atlas.rs` (2048² atlas, `FontStyle`) — _missing font fallback/cascade (CJK/emoji), atlas eviction, `ide-fonts` reuse; `ide.char_width` still hardcoded_
+  - [~] Exact text measurement API (`ide.measure_text`) exposed to Luau — _sums single-char advances; no kerning/ligatures/fallback_
   - [x] Borders (`ide.rect_stroke`), lines (`ide.line`), and diagnostic squiggly underlines (`ide.squiggle`)
   - [x] Cursor shapes (`ide.set_cursor`: arrow, ibeam, pointer, resize_ew, resize_ns)
-  - [x] SVG / vector icon rasterization & RGBA8 texture atlas (`src/macos/icon_atlas.rs`, `ide.icon`, `ide.register_svg`, loads `src/ui/expui/`, `openidea/`, `brands/` with `_dark` and `@20x20` variants + monochrome tinting)
-  - [x] Image / bitmap texture rendering (`src/macos/image_cache.rs`, `ide.image`, `ide.image_size`, PNG/JPEG/GIF/WebP via workspace `image` crate, rounded-rect clipping + opacity)
-  - [x] Demand-driven animation / caret-blink timer (`ide.now_ms`, `ide.request_frame(delay_ms?)`, 0% idle CPU)
-- [x] **AppKit & OS Integration**
-  - [x] Full mouse events: `mouse_move` (hover via `NSTrackingArea`), `mouse_up`, `right_mouse_down` (context menus), `click_count` (double/triple-click), modifier flags
-  - [x] Window title update (`ide.set_window_title`) & native open/save file dialogs (`ide.open_file_dialog`, `ide.save_file_dialog` via `NSOpenPanel` / `NSSavePanel`)
+  - [~] SVG / vector icon rasterization & RGBA8 texture atlas (`src/macos/icon_atlas.rs`, `ide.icon`, `ide.register_svg`) — _`ide.icon` works; `ide.register_svg` unused & doesn't invalidate cache; SVG parser ignores `<g>` inheritance, `transform`, `style`, gradients; no eviction; repo-relative asset discovery_
+  - [~] Image / bitmap texture rendering (`src/macos/image_cache.rs`, `ide.image`, `ide.image_size`) — _works, but unbounded cache and sync `fs::metadata` on UI thread per frame_
+  - [~] Demand-driven animation / caret-blink timer (`ide.now_ms`, `ide.request_frame(delay_ms?)`) — _implemented in Rust, never called in `lua/`; single `AtomicBool` drops shorter delays while a longer timer is pending_
+- [~] **AppKit & OS Integration**
+  - [~] Full mouse events: `mouse_move`, `mouse_up`, `click_count`, modifier flags — _no `right_mouse_down` event (`MouseDown { button: 1 }` is ignored in `lua/init.luau`); `MouseMove`/`MouseDrag` lack modifiers; 40px titlebar drag zone hardcoded on all `MetalView`s_
+  - [~] Window title update (`ide.set_window_title`) & native open/save file dialogs (`ide.open_file_dialog`, `ide.save_file_dialog`) — _`save_file_dialog` unused in `lua/`; `set_window_title` always targets main window (`ACTIVE_VIEW_PTR`)_
   - [x] Drag-and-drop (`NSDraggingDestination` on `MetalView`, `files_dropped` event with paths & coordinates)
-  - [x] IME / dead-key text input (`NSTextInputClient` on `MetalView`, `text_input` & `ime_preedit` events)
-  - [x] Multi-window support (`ide.open_window`, `ide.close_window`, `ide.focus_window`, `WINDOW_ID`, `window_closed` event)
+  - [~] IME / dead-key text input (`NSTextInputClient` on `MetalView`, `text_input` & `ime_preedit` events) — _unhandled in `lua/`; double-delivery via both `TextInput` and `KeyDown`; hardcoded candidate rect and stubbed range callbacks_
+  - [~] Multi-window support (`ide.open_window`, `ide.close_window`, `ide.focus_window`, `WINDOW_ID`, `window_closed`) — _secondary windows share `PlatformState` with main window and clean up via `NSWindowDelegate::windowWillClose:`; `focus_window`/`window_closed` still unused in `lua/`_
   - [x] Native macOS menu bar wiring (`ide.set_menu_bar`, `menu_action` event with shortcuts, submenus, separators, enable/disable)
-  - [x] Accessibility label hook (`ide.set_accessibility_label` on `MetalView`)
-  - [x] Desktop-only commands bridge (`ide.desktop_invoke`: `open_external_url`, `reveal_in_finder`, `platform_info`, extensible in Rust)
-- [x] **Luau Architecture**
+  - [~] Accessibility label hook (`ide.set_accessibility_label` on `MetalView`) — _implemented in Rust, never called in `lua/`_
+  - [~] Desktop-only commands bridge (`ide.desktop_invoke`: `open_external_url`, `reveal_in_finder`, `platform_info`) — _implemented in Rust, never called in `lua/`_
+  - [ ] Reuse `ide-clipboard` instead of manual `NSPasteboard` text wrapper in `src/macos/mod.rs`
+- [~] **Luau Architecture**
   - [x] Module loader (`require("platform/...")`, `require("ui/...")`, etc.) with hot-reload cache invalidation across `lua/`
-  - [x] Cancellation (`ide.next_request_id` + `ide.cancel_request`) and streaming channel lifecycle management
-  - [x] UTF-16 ↔ UTF-8 helpers in Rust (`ide.utf16_len`, `ide.utf16_to_byte`, `ide.byte_to_utf16`)
-  - [x] Typed IPC bindings generator (`src/bindings_gen.rs`, `openidea-metal --gen-bindings` → `lua/platform/ide_api.d.luau`)
-  - [x] Automated Rust + Luau unit test runner & headless render snapshot tests (`cargo test -p ide-metal-ui`)
+  - [~] Cancellation (`ide.next_request_id` + `ide.cancel_request`) and streaming channel lifecycle management — _no per-channel routing/lifecycle (single 1024-item queue with silent drop); `ide.invoke` and `ide.cancel_request` block AppKit main thread via `rt.block_on`_
+  - [~] UTF-16 ↔ UTF-8 helpers in Rust (`ide.utf16_len`, `ide.utf16_to_byte`, `ide.byte_to_utf16`) — _implemented in Rust, never called in `lua/`_
+  - [~] Typed IPC bindings generator (`src/bindings_gen.rs`, `openidea-metal --gen-bindings` → `lua/platform/ide_api.d.luau`) — _generates command names only (`invoke` uses `any`); omits `action_get`, `theme_clear_overrides`_
+  - [~] Automated Rust + Luau unit test runner & headless render snapshot tests (`cargo test -p ide-metal-ui`) — _headless tests only assert `commands.len() > N` with static mock inputs (no interaction or golden snapshot checks) and write temp files into tracked `lua/`_
 
 ---
 
-## Phase 1 — Platform Layer (`src/platform/`, `src/styles/` — 146 files / 25.8k LOC) — COMPLETE
+## Phase 1 — Platform Layer (`src/platform/`, `src/styles/` — 146 files / 25.8k LOC) — IN PROGRESS
 
-- [x] **IPC & Events**: `ide.invoke`, streaming channels (`ide.next_channel_id`), `ide.poll_events`, request cancellation (`ide.next_request_id`, `ide.cancel_request`), `ide.server_info` / `ide.server_commands`, `ide.desktop_invoke`
-- [x] **Actions Registry** (`src/platform/actions.rs`): stable action IDs, titles, categories, icons, `when` preconditions, enabled checks & search (`ide.action_register`, `ide.action_get`, `ide.action_is_enabled`, `ide.action_search`)
-- [x] **Keymap & Context Keys** (`src/platform/keymap.rs`, `src/platform/context.rs`): multi-key chords, macOS defaults, user overrides, `when`-clause parser & evaluator (`ide.ctx_*`, `ide.when`, `ide.keymap_*`)
-- [x] **i18n / Text Catalog** (`src/platform/i18n.rs`): loads `src/platform/locales/text/en.json`, `zh.json`, and other locales directly with English fallback & `{var}` interpolation (`ide.t`, `ide.locale_get`, `ide.locale_set`)
-- [x] **Theme & Design Tokens** (`src/platform/theme.rs`): parses `src/styles/tokens.css` directly (Islands Light, Islands Dark, Dark HC), `var(...)` resolution, runtime overrides, zoom scaling, background image (`ide.theme_*`)
-- [x] **Project & Client State** (`src/platform/state.rs`): persisted JSON client KV store (`~/.openidea-metal/client_state.json`), recent projects (`ide.recent_projects`, `ide.client_get`, `ide.client_set`)
-- [x] **Utilities**: UTF-16 ↔ UTF-8 offset helpers (`ide.utf16_*`, `ide.byte_to_utf16`), clipboard history ring buffer (`ide.clipboard_history`), native file dialogs, external URL / Finder reveal (`ide.desktop_invoke`)
+- [~] **IPC & Events**: `ide.invoke`, `open_project` startup handshake, `ide.next_channel_id`, `ide.poll_events`, `ide.next_request_id`, `ide.cancel_request`, `ide.server_info` wired — _`ServerClient::window_id` hardcoded to `"main"`; `server_commands`/`desktop_invoke` unused in `lua/`; `invoke` still blocks main thread_
+- [~] **Actions Registry** (`src/platform/actions.rs`): `action_register` & `action_search` wired — _`action_get` and `action_is_enabled` unused in `lua/`; no unit tests_
+- [~] **Keymap & Context Keys** (`src/platform/keymap.rs`, `src/platform/context.rs`): `ctx_set`, `keymap_bind`, `keymap_dispatch` wired — _single-key bindings shadow multi-key chords sharing a prefix; no unbind or override persistence; `ctx_clear`/`ctx_get`/`when`/`keymap_clear_pending` unused in `lua/`_
+- [x] **i18n / Text Catalog** (`src/platform/i18n.rs`): loads `src/platform/locales/text/en.json`, `zh.json`, etc. with English fallback & `{var}` interpolation (`ide.t`, `ide.locale_get`, `ide.locale_set`) — _minor: repo-relative discovery_
+- [~] **Theme & Design Tokens** (`src/platform/theme.rs`): loads `src/styles/tokens.css` (Islands Light, Dark, Dark HC, `var(...)`, `transparent`, `color-mix(...)`, `px`/`rem`/`em`) — _`theme_get`/`theme_override`/`theme_clear_overrides`/`theme_bg_image_set` unused in `lua/`_
+- [x] **Project & Client State** (`src/platform/state.rs`): `client_get`, `client_set`, `recent_projects`, plus persisted `theme`/`locale`/`zoom` restored on startup (in-memory during `cfg!(test)`)
+- [~] **Utilities**: `open_file_dialog` wired — _`utf16_*`, `byte_to_utf16`, `clipboard_history`, `save_file_dialog`, `desktop_invoke` never called in `lua/`_
 
 ---
 
-## Phase 2 — Design System Primitives (`src/ui/` → `lua/ui/`) — COMPLETE
+## Phase 2 — Design System Primitives (`src/ui/` → `lua/ui/`) — IN PROGRESS
 
 - [x] **Tokens & Helpers** (`lua/ui/tokens.luau`): palette/metric lookup backed by Rust `ThemeStore`, hit-testing, truncation, styled draw wrappers
-- [x] **Layout & Navigation** (`lua/ui/layout.luau`): `split_pane` (horizontal/vertical resizable), `tabs` (icons, dirty dot, close button), `scrollbar_v`, `breadcrumbs`
-- [x] **Virtualized Data Views** (`lua/ui/list.luau`): `virtual_list`, `virtual_tree`, `flatten_tree` (viewport-culled rendering, badges, secondary labels, double-click)
-- [x] **Inputs & Controls** (`lua/ui/controls.luau`): `button` (primary/secondary/ghost), `input` + `input_handle_key`, `checkbox`, `select`, `slider`, `chip`, `kbd`, `empty_state`
-- [x] **Overlays & Popups** (`lua/ui/overlays.luau`): `popup` (clamped + shadow), `menu` (separators, shortcuts, icons, disabled), `dialog` (modal scrim, header/footer actions), `picker_popup`, `tooltip`
-- [x] **Output & Rich Views** (`lua/ui/console.luau`): `output_console` (virtualized ANSI-colored log pane + find highlight), `markdown_view` (headings, bullets, fenced code blocks)
+- [~] **Layout & Navigation** (`lua/ui/layout.luau`): `split_pane` interactive; `tabs` clickable (drops overflow tabs, ignores `tab.color`, no reorder/context menu); `scrollbar_v` is visual-only (no drag/click); `breadcrumbs` unused in app
+- [~] **Virtualized Data Views** (`lua/ui/list.luau`): `virtual_list` & `virtual_tree` viewport-culled with click/double-click/expand — _missing keyboard navigation, wheel handling, and scrollbar dragging_
+- [~] **Inputs & Controls** (`lua/ui/controls.luau`): `button`, `checkbox`, `slider` interactive; `input` has UTF-8 codepoint-safe backspace, `Cmd+V` paste, and `Cmd+Backspace` clear — _still append-only (no caret movement/selection/IME); `select` is a trigger button with no dropdown_
+- [~] **Overlays & Popups** (`lua/ui/overlays.luau`): `popup`, `dialog`, `picker_popup` render & return clicks — _`dialog` scrim doesn't swallow clicks or handle Esc; `menu` and `tooltip` unused in app_
+- [~] **Output & Rich Views** (`lua/ui/console.luau`): `output_console` (basic SGR 30–37 only, no selection/copy) & `markdown_view` (`#`/`##`/bullets/fences only, no wrapping/inline formatting/links/scroll)
 - [x] **Iconography**: loads `src/ui/expui/`, `openidea/`, `brands/` SVGs directly via Rust `IconAtlas` (`UI.draw_icon`)
-- [x] **Barrel Export & Headless Tests**: `lua/ui/init.luau` + `phase2_design_system_primitives_render_and_interact_headlessly`
+- [~] **Barrel Export & Headless Tests**: `lua/ui/init.luau` exists; headless test only checks draw command count with a static non-clicking mouse
 
 ---
 
-## Phase 3 — Workbench Shell & Auxiliary Windows (`src/workbench/` → `src/workbench.rs` + `lua/workbench/`) — COMPLETE
+## Phase 3 — Workbench Shell & Auxiliary Windows (`src/workbench/` → `src/workbench.rs` + `lua/workbench/`) — IN PROGRESS
 
-- [x] **Contributions & Services** (`src/workbench.rs`, `ide.wb_*`): Rust-backed registries for tool windows, status bar widgets, background tasks, notifications, split editor groups, tab pinning/colors, navigation history (`Back`/`Forward`), and view modes
+- [~] **Contributions & Services** (`src/workbench.rs`, `ide.wb_*`): Rust registries implemented, but `wb_toggle_pin_tab`, `wb_set_tab_color`, `wb_set_task`, `wb_finish_task`, `wb_register_tool_window` are never called in `lua/`
 - [x] **Workbench Layout** (`lua/workbench/shell.luau`): Islands frame, TitleBar, left/right/bottom tool window stripe rails & resizable docks, split EditorArea, StatusBar, optional window background image
-- [x] **Title Bar & Window Chrome** (`lua/workbench/titlebar.luau`): Project badge & name, Git branch pill, Back/Forward navigation, centered Search Everywhere pill, Split/Zen/Theme/Settings toolbar actions
-- [x] **Editor Area** (`lua/workbench/editor_area.luau`): single & horizontal/vertical split editor groups, tabs with pin/dirty/close, breadcrumbs, custom editor kinds (`code`, `image`, `markdown`, `empty`)
-- [x] **Tool Windows** (`lua/workbench/toolwindows.luau`): left/right/bottom stripe buttons with SVG icons + badge counters, docked island frames with maximize & close controls
-- [x] **Status Bar** (`lua/workbench/statusbar.luau`): connection indicator, left/right contributed widgets, active background task progress bar
-- [x] **View Modes**: `normal`, `zen`, `distraction_free` (`ide.wb_set_view_mode`)
-- [x] **Notifications** (`lua/workbench/notifications.luau`): floating bottom-right toast stack with severity stripe and dismiss action
-- [x] **Auxiliary Windows** (`lua/workbench/aux_window.luau` + `Shell.open_aux_window`): `settings`, `diff`, `clone`, `new-project`, `connect`, `deployment`, and detached `editor` windows backed by Phase 0 multi-window AppKit host
+- [~] **Title Bar & Window Chrome** (`lua/workbench/titlebar.luau`): project badge & name, Git branch pill, Run/Debug/Search/Settings buttons — _missing Back/Forward, centered Search Everywhere pill, Split, Zen, and Theme actions; Run and Debug emit the same toggle action_
+- [~] **Editor Area** (`lua/workbench/editor_area.luau`): single & split layout, tabs with close, image/markdown views — _no breadcrumbs, no tab pinning/colors, dirty dot not synced from `EditorBuffer`, no UI trigger for split, inactive split click doesn't focus group; markdown viewer reads disk every frame and doesn't scroll_
+- [~] **Tool Windows** (`lua/workbench/toolwindows.luau`): stripe rails, badges, and hide work — _maximize control stubbed (`max_clicked = false`); overflow `...` and header chevron non-functional_
+- [~] **Status Bar** (`lua/workbench/statusbar.luau`): renders connection indicator, right-aligned widgets, and task progress bar — _entire bar non-interactive (`local _ = mouse`); left-aligned widgets dropped; no Luau caller populates tasks_
+- [ ] **View Modes**: `normal`, `zen`, `distraction_free` — _layout branches exist in `shell.luau`, but no button/menu/shortcut triggers `wb_set_view_mode` (and entering `zen` has no exit path)_
+- [~] **Notifications** (`lua/workbench/notifications.luau`): floating bottom-right toast stack with severity stripe and dismiss — _missing auto-dismiss timer and history panel_
+- [ ] **Auxiliary Windows** (`lua/workbench/aux_window.luau`): `diff`, `new-project`, `connect`, `deployment`, `editor` are empty placeholders; `clone` button just closes the window; only `settings > appearance` has working controls (isolated from main window)
 
 ---
 
-## Phase 4 — Core Code Editor (`src/editor/` → `src/editor.rs` + `lua/editor/view.luau`) — COMPLETE
+## Phase 4 — Core Code Editor (`src/editor/` → `src/editor.rs` + `lua/editor/view.luau`) — IN PROGRESS
 
-- [x] **Text Engine & Rendering** (`src/editor.rs` reusing `ide-text::Document` + `ide-core::text`):
-  - [x] Rope-backed buffer (`ide-text`), line-ending detection & `text_for_save()`, undo/redo stack, multi-cursor & selections (`ide.ed_set_cursor`, `ide.ed_add_cursor`, `ide.ed_select_all`)
-  - [x] Multi-language syntax tokenizer + viewport-sliced visible lines (`ide.ed_visible_lines`)
-  - [x] Code folding (`ide.ed_toggle_fold`), bracket pair matching, auto-indent newline, line comment toggle (`ide.ed_toggle_comment`), duplicate line (`ide.ed_duplicate_line`)
-  - [x] Gutter (`lua/editor/view.luau`): line numbers, clickable breakpoints (`ide.ed_toggle_breakpoint`), fold chevrons, git diff markers, diagnostic squiggles (`ide.squiggle`)
-  - [x] In-buffer Find (`ide.ed_find`) + inline find bar overlay with hit count & match highlights
-- [x] **LSP Overlays** (`lua/editor/view.luau`):
-  - [x] Hover Markdown popover, Completion virtual list popup, Signature Help banner, Diagnostics squiggles & gutter severity
-- [x] **Navigation & Refactoring hooks**:
-  - [x] Back/Forward navigation (`ide.wb_go_back`/`forward`), Go to Definition (`lsp_goto`), Rename/Code Actions ready to invoke `openidea-server` LSP commands
+- [~] **Text Engine & Rendering** (`src/editor.rs` reusing `ide-text::Document` + `ide-core::text`):
+  - [~] Rope-backed buffer (`ide-text`), line-ending detection & `text_for_save()`, undo/redo stack, multi-cursor, click + mouse-drag selection — _missing double/triple-click selection, caret blink, auto-scroll to cursor, horizontal scroll, IME; comment/duplicate/auto-indent only apply to primary cursor_
+  - [~] Multi-language syntax tokenizer + viewport-sliced visible lines (`ide.ed_visible_lines`) — _UTF-8 byte-safe token slicing + UTF-16 column positioning fixed; still uses single-line tokenizer rather than `ide-syntax`_
+  - [x] Code folding (`ide.ed_toggle_fold`) — _collapses brace/indent blocks in `visible_lines()` using `visual_row` mapping_
+  - [~] Gutter (`lua/editor/view.luau`): line numbers, clickable breakpoints, fold chevrons, `ed_set_git_marks` binding, and LSP-driven diagnostic squiggles wired — _git marks not yet populated from VCS diff_
+  - [~] In-buffer Find (`ide.ed_find`) + inline find bar — _highlights matches, hit count, and close button (re-runs `ed_find` every frame); missing next/prev navigation, jump, case/regex toggle, and replace_
+- [~] **LSP Overlays** (`lua/editor/view.luau` + `lua/init.luau`): `lsp_snapshot_diagnostics` (on open/save), `lsp_hover`, and `lsp_snapshot_completion` (clickable + Up/Down/Enter/Esc) wired — _missing automatic mouse-hover trigger, signature help RPC, and live `didChange` incremental sync_
+- [~] **Navigation & Refactoring hooks**: Go to Definition (`Cmd+B` → `lsp_goto`) wired — _Back/Forward unwired (tab-only); Rename and Code Actions remaining_
 
 ---
 
-## Phase 5 — Tier 1 Core IDE Features (Daily-Driver Parity) — COMPLETE
+## Phase 5 — Tier 1 Core IDE Features (Daily-Driver Parity) — IN PROGRESS
 
-- [x] **Live Cutover** (`lua/init.luau`): replaced prototype monolith with modular Islands Workbench Shell + Rust `ide-text` Rope Editor + native macOS menu bar + drag-and-drop + keymap dispatch
-- [x] **`project-tree`** (`lua/features/project_tree.luau`): lazy directory tree, file-type SVG icons, filter input, click to open in Rope Editor
-- [x] **`search`** (`lua/features/search.luau`): Search Everywhere (`Files` via `find_files`, `Actions` via `ide.action_search`) + Find in Files (`search_start` streaming channel + cancellation)
-- [x] **`vcs`** (`lua/features/vcs.luau`): Commit tool window (`vcs_status`, `vcs_commit`, badge counter, refresh, click to open file)
-- [x] **`terminal`** (`lua/features/terminal.luau`): Integrated Terminal tool window (`term_spawn` / `term_write`, ANSI-colored `UI.output_console`, restart/clear)
-- [x] **`code-insight` / `problems`** (`lua/features/problems.luau`): Problems tool window (All/Errors/Warnings filter, badge counter, click to jump cursor to diagnostic)
-- [x] **`run` & `debugger`** (`lua/features/run_debug.luau`): Run/Debug mode switcher, Run Task + live ANSI output, DAP stepping toolbar (Continue / Step Over / Step Into / Step Out / Stop), Call Stack & Variables split view
-- [x] **`settings`** (`lua/workbench/aux_window.luau`): standalone Settings auxiliary window (Appearance & Theme + Zoom slider + Locale switcher `en`/`zh`, Keymap table, Editor, Languages, Tools & MCP, Plugins)
-- [x] **`welcome`** (`lua/features/welcome.luau`): Welcome screen (Recent projects from `ide.recent_projects()`, Open, Clone, Remote, Settings)
-- [x] **`project-trust`** (`lua/features/project_trust.luau`): Trust Project modal prompt & Safe Mode guard persisted via `ide.client_set`
+- [x] **Live Cutover** (`lua/init.luau`): Islands Workbench Shell, Rope Editor, `open_project` handshake, all Phase 5/6 tool windows registered, LSP open/save diagnostics + hover/completion/goto, terminal input routing, native menu bar, drag-and-drop, and keymap dispatch live
+- [~] **`project-tree`** (`lua/features/project_tree.luau`): lazy directory tree, file-type SVG icons, live filter input, click-to-open work — _hardcodes 3 empty dummy root nodes; no create/rename/delete/context menu_
+- [x] **`search`** (`lua/features/search.luau`): Search Everywhere (`Files` via `find_files`, `Actions` via `ide.action_search`) + Find in Files (`search_start` with `SearchQuery`/`SearchEvent` streaming + jump to line)
+- [~] **`vcs`** (`lua/features/vcs.luau`): `vcs_branch_info`, `vcs_status` (`Vec<FileStatus>`), and `vcs_commit` (`CommitOptions` + `RequestId`) wired — _missing staging/diff/branch switcher_
+- [~] **`terminal`** (`lua/features/terminal.luau`): `term_spawn` (`TerminalOptions` + `onOutput` channel) and click-to-focus keyboard input (`term_write`) wired — _missing PTY resize, VT100/xterm cursor/escape emulation, selection/copy_
+- [~] **`code-insight` / `problems`** (`lua/features/problems.luau`): populated from `lsp_snapshot_diagnostics` on open/save with All/Errors/Warnings filter and jump-to-line — _missing live diagnostic updates on edit (`didChange`)_
+- [~] **`run` & `debugger`** (`lua/features/run_debug.luau`): `"run"` tool window registered; wired to `run_configs`/`run_start` output streaming and `debug_resume`/`debug_step`/`debug_stop` — _missing config picker, debug launch (`debug_start`), and DAP frames/variables event listeners_
+- [~] **`settings`** (`lua/workbench/aux_window.luau`): _`appearance` (dark/light, `en`/`zh`, zoom) works, persists, and propagates live to main window; search doesn't filter; keymap is 8 hardcoded rows; editor checkboxes ignore clicks; languages/tools/plugins are static placeholder text_
+- [ ] **`welcome`** (`lua/features/welcome.luau`): _lists `recent_projects()`, but clicking a project only closes the overlay; Clone/Remote/Open don't open projects_
+- [ ] **`project-trust`** (`lua/features/project_trust.luau`): _disconnected stub — `is_trusted()` never called, no startup prompt, no Safe Mode restrictions, no server `project_trust_*` RPCs_
 - [x] **`app`** (`src/main.rs` + `src/macos/mod.rs`): CLI flags (`--project`, `--server`, `--ssh`, `--ui`, `--attach`, `--headless`, `--gen-bindings`), AppKit lifecycle & multi-window host
 
 ---
 
 ## Phase 6 — Tier 2 High-Value & AI / Cloud / Data Features
 
-- [x] **`agents`** (`lua/features/agents.luau`) — AI Agent chat/session panel (Markdown stream, prompt input, Send via `agent_send` RPC)
-- [x] **`github`** (`lua/features/github.luau`) — GitHub Pull Requests & Issues tool window (`github_list_prs` / `github_list_issues`)
-- [x] **`database`** (`lua/features/database.luau`) — Database SQL Query Console & tabular output (`db_query`)
-- [x] **`http-client`** (`lua/features/http_client.luau`) — HTTP Client runner (method toggle, URL bar, Send via `http_send`, response viewer)
-- [x] **`services` & `build-tools` / `build`** (`lua/features/services_build.luau`) — Services list + Build Tools ANSI output panel
-- [~] **`viewers`** (`lua/workbench/editor_area.luau`) — Image viewer (`ide.image`) & Markdown viewer (`UI.markdown_view`); PDF/Hex/CSV/Archive viewers remaining
-- [~] **`remote-dev` & `ssh`** (`src/rpc.rs` `--ssh` + `aux_window.luau` Connect window) — SSH server connect working; host manager UI remaining
+- [~] **`agents`** (`lua/features/agents.luau`) — _wired to `agent_providers`, `agent_create`, and `agent_prompt`; needs streaming event subscription (`agent_subscribe`), chat scrolling, and provider/model selector_
+- [~] **`github`** (`lua/features/github.luau`) — _tool window registered; wired to `gh_pr_list` and `gh_api`; needs PR detail/diff view and review actions_
+- [~] **`database`** (`lua/features/database.luau`) — _wired to `db_sources` and `db_execute` (`SqlStatement` + `DbStatementOutcome[]`); needs data source switcher, schema tree, and tabular grid_
+- [~] **`http-client`** (`lua/features/http_client.luau`) — _tool window registered; wired to `http_execute`; needs headers/body editor, `.http` file parsing, and environments_
+- [ ] **`services` & `build-tools` / `build`** (`lua/features/services_build.luau`) — _unreachable (`"services"` unregistered) + pure static mock (zero RPCs)_
+- [~] **`viewers`** (`lua/workbench/editor_area.luau`) — _basic unzoomable Image viewer & unscrollable Markdown viewer (reads file every frame); PDF/Hex/CSV/Archive viewers remaining_
+- [~] **`remote-dev` & `ssh`** (`src/rpc.rs` `--ssh`) — _SSH CLI connect works; Connect aux window is an empty placeholder; host manager UI remaining_
 - [ ] **`plugins`** (98 files / 24.2k LOC) — Marketplace, Installed plugins, WIT plugin host UI extensions
 - [ ] **`deployment`** (15 files / 3.6k LOC) — SFTP/FTP/Local server mappings, upload/download, remote host browser, sync/diff
 - [ ] **`mcp`** (11 files / 0.6k LOC) — MCP server registry, status, tool inspection & permissions
@@ -180,7 +179,7 @@ Legend: `[x]` done · `[~]` partial (needs full parity) · `[ ]` not started.
 
 ## Suggested Cutover & Verification Milestones
 
-- [x] **M1 (Daily Editor)**: Phases 0–4 + `project-tree`, `search`, `vcs`, `terminal`, `settings` → live in `lua/init.luau`
-- [x] **M2 (Full Core IDE)**: Phase 5 complete (`run`, `debugger`, `code-insight`, `welcome`, `project-trust`, `settings`, `vcs`)
-- [~] **M3 (Power Features)**: Phase 6 (`agents`, `github`, `database`, `http-client`, `services`/`build-tools`, `viewers`, `remote-dev` done; `plugins`, `deployment`, `mcp`, `templates` remaining)
+- [~] **M1 (Daily Editor)**: Phases 0–4 + `project-tree`, `search`, `vcs`, `terminal`, `settings` — _basic shell & file editing live; blocked on `open_project`, non-blocking IPC, LSP wiring, real Find/VCS/Terminal RPCs, and editor folding/selection/IME_
+- [ ] **M2 (Full Core IDE)**: Phase 5 complete (`run`, `debugger`, `code-insight`, `welcome`, `project-trust`, `settings`, `vcs`)
+- [ ] **M3 (Power Features)**: Phase 6 (`agents`, `github`, `database`, `http-client`, `services`/`build-tools`, `viewers`, `remote-dev`, `plugins`, `deployment`, `mcp`, `templates`)
 - [ ] **M4 (Feature Parity & Retire WebView)**: Phases 7–8 + perf budgets (`pnpm perf` equivalent) + macOS/Linux/Windows backend decision

@@ -8,15 +8,33 @@ function M.send(state)
     if #url == 0 then
         return
     end
-    local res, err = ide.invoke("http_send", { method = state.method or "GET", url = url })
+    local req_text = (state.method or "GET") .. " " .. url .. "\n"
+    local res, err = ide.invoke("http_execute", {
+        request = ide.next_request_id(),
+        path = nil,
+        text = req_text,
+        index = 0,
+        env = nil,
+        envPath = nil,
+        overrides = {},
+        envDir = nil,
+    })
     if err or type(res) ~= "table" then
         state.status = "ERR"
         state.response_lines = { "\27[31m" .. tostring(err or "Request failed") .. "\27[0m" }
         return
     end
-    state.status = tostring(res.status or 200)
-    local body = tostring(res.body or "")
-    local lines = {}
+    local resp = res.response
+    if type(resp) ~= "table" then
+        state.status = "ERR"
+        state.response_lines = { "\27[31mNo HTTP response received\27[0m" }
+        return
+    end
+    state.status = tostring(resp.status or 200)
+    local lines = {
+        "\27[32m" .. tostring(resp.version or "HTTP/1.1") .. " " .. state.status .. " " .. tostring(resp.statusText or "") .. "\27[0m",
+    }
+    local body = tostring(resp.body or "")
     for line in (body .. "\n"):gmatch("(.-)\n") do
         table.insert(lines, line)
     end

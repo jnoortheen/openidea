@@ -82,8 +82,11 @@ function M.render(rect, buf_id, view_state, mouse)
     -- Gutter background & divider
     ide.line(rect.x + gutter_w, rect.y, rect.x + gutter_w, rect.y + rect.h, 1, p.border.r, p.border.g, p.border.b, p.border.a)
 
+    local line_to_row = {}
     for _, vl in ipairs(lines) do
-        local ly = rect.y + vl.line * line_h - view_state.scroll_y
+        local row = vl.visual_row or vl.line
+        line_to_row[vl.line] = row
+        local ly = rect.y + row * line_h - view_state.scroll_y
 
         -- Active line highlight
         if vl.line == active_line then
@@ -157,9 +160,11 @@ function M.render(rect, buf_id, view_state, mouse)
             UI.stroke_rect(bx, ly + 1, char_w, line_h - 2, 1, p.accent, 2)
         end
 
-        -- Syntax-highlighted tokens
+        -- Syntax-highlighted tokens (UTF-8 byte-safe slicing + UTF-16 column positioning)
         for _, tok in ipairs(vl.tokens) do
-            local seg = vl.text:sub(tok.start_col + 1, tok.end_col)
+            local sb = (tok.start_byte or tok.start_col) + 1
+            local eb = tok.end_byte or tok.end_col
+            local seg = vl.text:sub(sb, eb)
             if #seg > 0 then
                 local tx = code_x + tok.start_col * char_w - view_state.scroll_x
                 local tc = token_color(tok.kind, p)
@@ -178,23 +183,35 @@ function M.render(rect, buf_id, view_state, mouse)
             end
         end
 
-        -- Click in code area sets cursor (Alt+Click adds multi-cursor)
-        if mouse and mouse.clicked and UI.hit(mouse.x, mouse.y, code_x, ly, code_w, line_h) then
-            local col = math.max(0, math.floor((mouse.x - code_x + view_state.scroll_x + char_w * 0.5) / char_w))
-            if mouse.alt then
-                ide.ed_add_cursor(buf_id, vl.line, col)
-            else
-                ide.ed_set_cursor(buf_id, vl.line, col, mouse.shift == true)
+        -- Click or drag in code area sets/extends cursor (Alt+Click adds multi-cursor)
+        if mouse and UI.hit(mouse.x, mouse.y, code_x, ly, code_w, line_h) then
+            if mouse.clicked then
+                local col = math.max(0, math.floor((mouse.x - code_x + view_state.scroll_x + char_w * 0.5) / char_w))
+                if mouse.alt then
+                    ide.ed_add_cursor(buf_id, vl.line, col)
+                else
+                    ide.ed_set_cursor(buf_id, vl.line, col, mouse.shift == true)
+                    view_state._dragging_sel = true
+                end
+            elseif mouse.down and view_state._dragging_sel then
+                local col = math.max(0, math.floor((mouse.x - code_x + view_state.scroll_x + char_w * 0.5) / char_w))
+                ide.ed_set_cursor(buf_id, vl.line, col, true)
             end
         end
+    end
+    if mouse and not mouse.down then
+        view_state._dragging_sel = false
     end
 
     -- Multi-cursor carets & selections
     for _, c in ipairs(info.cursors) do
-        local cx = code_x + c.head.col * char_w - view_state.scroll_x
-        local cy = rect.y + c.head.line * line_h - view_state.scroll_y
-        if cy >= rect.y - line_h and cy <= rect.y + rect.h then
-            UI.fill_rect(cx, cy + 2, 1.8, line_h - 4, p.accent, 0)
+        local row = line_to_row[c.head.line]
+        if row ~= nil then
+            local cx = code_x + c.head.col * char_w - view_state.scroll_x
+            local cy = rect.y + row * line_h - view_state.scroll_y
+            if cy >= rect.y - line_h and cy <= rect.y + rect.h then
+                UI.fill_rect(cx, cy + 2, 1.8, line_h - 4, p.accent, 0)
+            end
         end
     end
 
@@ -203,16 +220,21 @@ function M.render(rect, buf_id, view_state, mouse)
 
     -- Inline Find bar overlay
     if view_state.find_open and view_state.find_input then
-        local fw = math.min(320, rect.w - 24)
+        local fw = math.min(340, rect.w - 24)
         local fx, fy = UI.popup(rect.x + rect.w - fw - 14, rect.y + 8, fw, 38, rect.x + rect.w, rect.y + rect.h)
-        UI.input(fx + 6, fy + 5, fw - 72, 28, view_state.find_input, { placeholder = "Find in file...", icon = "general/search" }, mouse)
-        UI.draw_text(fx + fw - 60, fy + 11, tostring(#find_matches) .. " hits", 11, p.fg_muted, { font = "ui" })
+        UI.input(fx + 6, fy + 5, fw - 96, 28, view_state.find_input, { placeholder = "Find in file...", icon = "general/search" }, mouse)
+        UI.draw_text(fx + fw - 84, fy + 11, tostring(#find_matches) .. " hits", 11, p.fg_muted, { font = "ui" })
+        if UI.button(fx + fw - 26, fy + 7, 20, 24, { label = "x", variant = "ghost" }, mouse) then
+            view_state.find_open = false
+            view_state.find_input.focused = false
+        end
     end
 
     -- Signature help banner
     if view_state.signature_help and #view_state.signature_help > 0 and primary then
+        local prow = line_to_row[primary.head.line] or primary.head.line
         local sx = code_x + primary.head.col * char_w - view_state.scroll_x
-        local sy = rect.y + primary.head.line * line_h - view_state.scroll_y - 30
+        local sy = rect.y + prow * line_h - view_state.scroll_y - 30
         local sw = math.min(440, ide.measure_text(view_state.signature_help, 12, mono_font) + 20)
         local px, py = UI.popup(sx, sy, sw, 26, rect.x + rect.w, rect.y + rect.h)
         UI.draw_text(px + 10, py + 5, view_state.signature_help, 12, p.fg, mono_font)
@@ -223,15 +245,29 @@ function M.render(rect, buf_id, view_state, mouse)
         local hw, hh = 360, 140
         local px, py = UI.popup(view_state.hover.x, view_state.hover.y, hw, hh, rect.x + rect.w, rect.y + rect.h)
         UI.markdown_view(px + 4, py + 4, hw - 8, hh - 8, view_state.hover.markdown, 0)
+        if mouse and mouse.clicked and not UI.hit(mouse.x, mouse.y, px, py, hw, hh) then
+            view_state.hover = nil
+        end
     end
 
     -- Completion popup
     if view_state.completions and #view_state.completions.items > 0 and primary then
+        local prow = line_to_row[primary.head.line] or primary.head.line
         local cx = code_x + primary.head.col * char_w - view_state.scroll_x
-        local cy = rect.y + (primary.head.line + 1) * line_h - view_state.scroll_y
+        local cy = rect.y + (prow + 1) * line_h - view_state.scroll_y
         local cw, ch = 280, math.min(200, #view_state.completions.items * 26 + 8)
         local px, py = UI.popup(cx, cy, cw, ch, rect.x + rect.w, rect.y + rect.h)
-        UI.virtual_list(px + 2, py + 4, cw - 4, ch - 8, view_state.completions.items, view_state.completions.state, { row_h = 26 }, mouse)
+        local cres = UI.virtual_list(px + 2, py + 4, cw - 4, ch - 8, view_state.completions.items, view_state.completions.state, { row_h = 26 }, mouse)
+        if cres.clicked_index then
+            local chosen = view_state.completions.items[cres.clicked_index]
+            if chosen then
+                local ins = chosen.insert_text or chosen.label
+                if ins and #ins > 0 then
+                    ide.ed_insert(buf_id, ins)
+                end
+            end
+            view_state.completions = nil
+        end
     end
 
     ide.pop_clip()

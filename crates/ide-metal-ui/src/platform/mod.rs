@@ -27,9 +27,20 @@ impl PlatformState {
         if !project_root.is_empty() {
             client.record_recent_project(project_root);
         }
+        let mut theme = ThemeStore::new();
+        if let Some(saved_theme) = client.theme() {
+            theme.set_theme(saved_theme);
+        }
+        if let Some(saved_zoom) = client.zoom() {
+            theme.set_zoom(saved_zoom);
+        }
+        let mut i18n = I18nCatalog::new();
+        if let Some(saved_locale) = client.locale() {
+            i18n.set_locale(saved_locale);
+        }
         Self {
-            theme: ThemeStore::new(),
-            i18n: I18nCatalog::new(),
+            theme,
+            i18n,
             context: ContextStore::default(),
             keymap: KeymapRegistry::new(),
             actions: ActionRegistry::default(),

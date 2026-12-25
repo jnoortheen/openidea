@@ -86,20 +86,50 @@ function M.ensure_loaded(state)
     state.filter = state.filter or { value = "", focused = false }
 end
 
+local function filter_nodes(nodes, q_lower)
+    local out = {}
+    for _, node in ipairs(nodes or {}) do
+        local label_match = node.label and node.label:lower():find(q_lower, 1, true) ~= nil
+        local filtered_children = node.children and filter_nodes(node.children, q_lower) or nil
+        if label_match or (filtered_children and #filtered_children > 0) then
+            table.insert(out, {
+                id = node.id,
+                label = node.label,
+                path = node.path,
+                is_dir = node.is_dir,
+                expanded = true,
+                children = filtered_children,
+                icon = node.icon,
+                _orig = node,
+            })
+        end
+    end
+    return out
+end
+
 function M.render(rect, state, on_open_file, mouse)
     M.ensure_loaded(state)
     state.last_rect = rect
-    local res = UI.virtual_tree(rect.x, rect.y + 2, rect.w, math.max(0, rect.h - 4), state.roots, state.tree, { row_h = 24 }, mouse)
+    local filter_h = 34
+    UI.input(rect.x + 6, rect.y + 4, math.max(40, rect.w - 12), 26, state.filter, {
+        placeholder = "Filter files...",
+        icon = "general/search",
+    }, mouse)
+
+    local q = (state.filter and state.filter.value) or ""
+    local roots = #q > 0 and filter_nodes(state.roots, q:lower()) or state.roots
+    local res = UI.virtual_tree(rect.x, rect.y + filter_h, rect.w, math.max(0, rect.h - filter_h - 2), roots, state.tree, { row_h = 24 }, mouse)
 
     if res.clicked_index and res.items then
         local item = res.items[res.clicked_index]
         if item and item.node then
-            if item.node.is_dir then
-                if item.node.expanded and not item.node.children and item.node.path then
-                    item.node.children = load_children(item.node.path)
+            local target = item.node._orig or item.node
+            if target.is_dir then
+                if item.node.expanded and not target.children and target.path then
+                    target.children = load_children(target.path)
                 end
-            elseif on_open_file and item.node.path then
-                on_open_file(item.node.path)
+            elseif on_open_file and target.path then
+                on_open_file(target.path)
             end
         end
     end

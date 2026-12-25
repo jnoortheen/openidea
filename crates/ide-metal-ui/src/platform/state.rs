@@ -32,6 +32,33 @@ impl ClientStateStore {
         Self { path, data, clipboard_history: VecDeque::with_capacity(MAX_CLIPBOARD_HISTORY) }
     }
 
+    pub fn theme(&self) -> Option<&str> {
+        self.data.theme.as_deref()
+    }
+
+    pub fn set_theme(&mut self, theme: &str) {
+        self.data.theme = Some(theme.to_owned());
+        self.save();
+    }
+
+    pub fn locale(&self) -> Option<&str> {
+        self.data.locale.as_deref()
+    }
+
+    pub fn set_locale(&mut self, locale: &str) {
+        self.data.locale = Some(locale.to_owned());
+        self.save();
+    }
+
+    pub fn zoom(&self) -> Option<f32> {
+        self.data.zoom
+    }
+
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.data.zoom = Some(zoom);
+        self.save();
+    }
+
     pub fn get_kv(&self, key: &str) -> Option<&JsonValue> {
         self.data.kv.get(key)
     }
@@ -81,6 +108,9 @@ impl ClientStateStore {
 }
 
 fn default_state_path() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
     let home = std::env::var_os("HOME")?;
     Some(PathBuf::from(home).join(".openidea-metal/client_state.json"))
 }

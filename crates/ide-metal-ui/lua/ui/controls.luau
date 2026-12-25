@@ -91,6 +91,18 @@ function M.input(x, y, w, h, state, opts, mouse)
     return state.focused
 end
 
+local function pop_utf8_char(s)
+    local i = #s
+    while i > 1 do
+        local b = string.byte(s, i)
+        if b < 0x80 or b >= 0xC0 then
+            break
+        end
+        i -= 1
+    end
+    return s:sub(1, i - 1)
+end
+
 --- Handle keyboard events for a focused input state. Returns true if changed.
 function M.input_handle_key(state, ev)
     if not state.focused then
@@ -100,7 +112,13 @@ function M.input_handle_key(state, ev)
     if ev.type == "key_down" then
         if ev.key_code == 51 then -- Backspace
             if #val > 0 then
-                state.value = val:sub(1, #val - 1)
+                state.value = ev.cmd and "" or pop_utf8_char(val)
+                return true
+            end
+        elseif ev.cmd and ev.text and ev.text:lower() == "v" then
+            local clip = ide.clipboard_get()
+            if clip and #clip > 0 then
+                state.value = val .. clip:gsub("[\r\n]+", " ")
                 return true
             end
         elseif ev.text and #ev.text > 0 and not ev.cmd and not ev.ctrl and ev.key_code ~= 36 and ev.key_code ~= 53 then

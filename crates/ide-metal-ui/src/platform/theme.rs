@@ -76,13 +76,71 @@ impl ThemeStore {
 
     pub fn color(&self, name: &str) -> Option<Rgba> {
         let val = self.raw_token(name)?;
-        parse_css_color(&val)
+        self.resolve_css_color(&val, 0)
     }
 
     pub fn metric(&self, name: &str) -> Option<f32> {
         let val = self.raw_token(name)?;
-        let trimmed = val.trim().trim_end_matches("px");
-        trimmed.parse::<f32>().ok().map(|v| v * self.zoom)
+        let trimmed = val.trim();
+        let px = if let Some(s) = trimmed.strip_suffix("px") {
+            s.trim().parse::<f32>().ok()?
+        } else if let Some(s) = trimmed.strip_suffix("rem").or_else(|| trimmed.strip_suffix("em")) {
+            s.trim().parse::<f32>().ok()? * 16.0
+        } else {
+            trimmed.parse::<f32>().ok()?
+        };
+        Some(px * self.zoom)
+    }
+
+    fn resolve_css_color(&self, val: &str, depth: u8) -> Option<Rgba> {
+        if depth > 8 {
+            return None;
+        }
+        let s = val.trim();
+        if let Some(inner) = s.strip_prefix("var(").and_then(|x| x.strip_suffix(')')) {
+            let mut parts = inner.splitn(2, ',');
+            let target = parts.next().unwrap_or("").trim();
+            if let Some(resolved) = self.resolve_token(target, depth + 1)
+                && let Some(c) = self.resolve_css_color(&resolved, depth + 1)
+            {
+                return Some(c);
+            }
+            return parts.next().and_then(|fb| self.resolve_css_color(fb.trim(), depth + 1));
+        }
+        if let Some(inner) = s.strip_prefix("color-mix(").and_then(|x| x.strip_suffix(')')) {
+            return self.eval_color_mix(inner, depth + 1);
+        }
+        parse_css_color(s)
+    }
+
+    fn eval_color_mix(&self, inner: &str, depth: u8) -> Option<Rgba> {
+        let args = split_top_level_commas(inner);
+        if args.len() != 3 {
+            return None;
+        }
+        let (c1_str, p1) = split_color_and_percent(args[1].trim());
+        let (c2_str, p2) = split_color_and_percent(args[2].trim());
+        let c1 = self.resolve_css_color(c1_str, depth)?;
+        let c2 = self.resolve_css_color(c2_str, depth)?;
+        let (w1, w2) = match (p1, p2) {
+            (Some(a), Some(b)) => {
+                let sum = a + b;
+                if sum <= 0.0 { (0.5, 0.5) } else { (a / sum, b / sum) }
+            }
+            (Some(a), None) => (a.clamp(0.0, 1.0), (1.0 - a).clamp(0.0, 1.0)),
+            (None, Some(b)) => ((1.0 - b).clamp(0.0, 1.0), b.clamp(0.0, 1.0)),
+            (None, None) => (0.5, 0.5),
+        };
+        let a = c1.a * w1 + c2.a * w2;
+        if a <= 0.0001 {
+            return Some(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 });
+        }
+        Some(Rgba {
+            r: (c1.r * c1.a * w1 + c2.r * c2.a * w2) / a,
+            g: (c1.g * c1.a * w1 + c2.g * c2.a * w2) / a,
+            b: (c1.b * c1.a * w1 + c2.b * c2.a * w2) / a,
+            a,
+        })
     }
 
     fn resolve_token(&self, key: &str, depth: u8) -> Option<String> {
@@ -151,27 +209,32 @@ fn parse_tokens_css(css: &str) -> HashMap<String, HashMap<String, String>> {
         let body = &after_open[..close];
         rest = &after_open[close + 1..];
 
-        let target_theme = if selector == ":root" {
-            Some("dark")
-        } else if selector.contains("[data-theme=\"light\"]") {
-            Some("light")
-        } else if selector.contains("[data-theme=\"dark-hc\"]") {
-            Some("dark-hc")
-        } else {
-            None
-        };
-
-        let Some(theme_name) = target_theme else {
+        let mut target_themes: Vec<&str> = Vec::new();
+        for part in selector.split(',') {
+            let sel = part.trim();
+            if sel == ":root" {
+                target_themes.push("dark");
+            } else if sel.contains("[data-theme=\"light\"]") {
+                target_themes.push("light");
+            } else if sel.contains("[data-theme=\"dark-hc\"]") {
+                target_themes.push("dark-hc");
+            }
+        }
+        if target_themes.is_empty() {
             continue;
-        };
-        let entry = palettes.entry(theme_name.to_owned()).or_default();
-        for decl in body.split(';') {
-            let Some((k, v)) = decl.split_once(':') else {
-                continue;
-            };
-            let k = k.trim();
-            if k.starts_with("--") {
-                entry.insert(k.to_owned(), v.trim().to_owned());
+        }
+        let decls: Vec<(&str, &str)> = body
+            .split(';')
+            .filter_map(|decl| {
+                let (k, v) = decl.split_once(':')?;
+                let k = k.trim();
+                if k.starts_with("--") { Some((k, v.trim())) } else { None }
+            })
+            .collect();
+        for theme_name in target_themes {
+            let entry = palettes.entry(theme_name.to_owned()).or_default();
+            for (k, v) in &decls {
+                entry.insert((*k).to_owned(), (*v).to_owned());
             }
         }
     }
@@ -179,8 +242,42 @@ fn parse_tokens_css(css: &str) -> HashMap<String, HashMap<String, String>> {
     palettes
 }
 
+fn split_top_level_commas(s: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (idx, ch) in s.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                parts.push(&s[start..idx]);
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&s[start..]);
+    parts
+}
+
+fn split_color_and_percent(part: &str) -> (&str, Option<f32>) {
+    if let Some(last_space) = part.rfind(char::is_whitespace) {
+        let tail = part[last_space + 1..].trim();
+        if let Some(num_str) = tail.strip_suffix('%')
+            && let Ok(pct) = num_str.parse::<f32>()
+        {
+            return (part[..last_space].trim(), Some(pct / 100.0));
+        }
+    }
+    (part, None)
+}
+
 pub fn parse_css_color(val: &str) -> Option<Rgba> {
     let s = val.trim();
+    if s.eq_ignore_ascii_case("transparent") {
+        return Some(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 });
+    }
     if let Some(hex) = s.strip_prefix('#') {
         return match hex.len() {
             3 => {
@@ -236,5 +333,16 @@ mod tests {
         store.set_override("--accent", "#ff0088");
         let accent = store.color("--accent").expect("overridden accent");
         assert!((accent.r - 1.0).abs() < 0.01 && accent.g < 0.01);
+
+        // Verify transparent and color-mix() tokens resolve cleanly.
+        let bg_btn = store.color("--bg-button").expect("--bg-button transparent");
+        assert_eq!(bg_btn.a, 0.0);
+        let accent_soft = store.color("--accent-soft").expect("--accent-soft color-mix");
+        assert!(accent_soft.a > 0.1 && accent_soft.a < 0.25);
+
+        // Verify dark-hc combined selectors populate properly.
+        store.set_theme("dark-hc");
+        assert!(store.color("--bg-app").is_some());
+        assert!(store.color("--accent-hover").is_some());
     }
 }

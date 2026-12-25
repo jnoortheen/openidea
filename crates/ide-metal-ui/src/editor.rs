@@ -33,12 +33,15 @@ pub struct EditorDiagnostic {
 pub struct TokenSpan {
     pub start_col: u32,
     pub end_col: u32,
+    pub start_byte: u32,
+    pub end_byte: u32,
     pub kind: &'static str, // "keyword" | "string" | "comment" | "number" | "type" | "attr" | "plain"
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct VisibleLine {
     pub line: u32,
+    pub visual_row: u32,
     pub text: String,
     pub tokens: Vec<TokenSpan>,
     pub has_breakpoint: bool,
@@ -476,37 +479,110 @@ impl EditorBuffer {
         matches
     }
 
-    pub fn visible_lines(&self, start_line: u32, end_line: u32) -> Vec<VisibleLine> {
+    fn fold_end_line(&self, start_line: u32) -> u32 {
         let total = self.doc.line_count();
-        let s = start_line.min(total);
-        let e = end_line.min(total);
-        let mut out = Vec::with_capacity((e.saturating_sub(s)) as usize);
-        for line_idx in s..e {
-            let text = self.line_text(line_idx);
-            let tokens = tokenize_line(&text, &self.language);
-            let fold_state = if is_fold_start(&text) {
-                Some(if self.folded_lines.contains(&line_idx) { "closed" } else { "open" })
-            } else {
-                None
+        if start_line + 1 >= total {
+            return start_line;
+        }
+        let first = self.line_text(start_line);
+        let trimmed = first.trim_end();
+        let max_scan = (start_line + 500).min(total);
+
+        if trimmed.ends_with('{') || trimmed.ends_with('(') || trimmed.ends_with('[') {
+            let (open, close) = match trimmed.as_bytes().last().copied() {
+                Some(b'(') => ('(', ')'),
+                Some(b'[') => ('[', ']'),
+                _ => ('{', '}'),
             };
-            let diag_severity =
-                self.diagnostics.iter().filter(|d| d.line == line_idx).map(|d| d.severity.clone()).min_by_key(|sev| {
-                    match sev.as_str() {
-                        "error" => 0,
-                        "warning" => 1,
-                        "info" => 2,
-                        _ => 3,
+            let mut depth = 0i32;
+            for l in start_line..max_scan {
+                for ch in self.line_text(l).chars() {
+                    if ch == open {
+                        depth += 1;
+                    } else if ch == close {
+                        depth -= 1;
+                        if depth <= 0 && l > start_line {
+                            return l;
+                        }
                     }
+                }
+            }
+            return start_line;
+        }
+
+        // Indentation-based block (e.g. Python/YAML/Luau).
+        let base_indent = first.len() - first.trim_start().len();
+        let mut last_child = start_line;
+        for l in (start_line + 1)..max_scan {
+            let text = self.line_text(l);
+            if text.trim().is_empty() {
+                continue;
+            }
+            let indent = text.len() - text.trim_start().len();
+            if indent > base_indent {
+                last_child = l;
+            } else {
+                break;
+            }
+        }
+        last_child
+    }
+
+    fn hidden_lines(&self) -> HashSet<u32> {
+        let mut hidden = HashSet::new();
+        for &fl in &self.folded_lines {
+            let end = self.fold_end_line(fl);
+            if end > fl {
+                for l in (fl + 1)..=end {
+                    hidden.insert(l);
+                }
+            }
+        }
+        hidden
+    }
+
+    pub fn visible_lines(&self, start_row: u32, end_row: u32) -> Vec<VisibleLine> {
+        let total = self.doc.line_count();
+        let hidden = if self.folded_lines.is_empty() { HashSet::new() } else { self.hidden_lines() };
+        let mut out = Vec::with_capacity((end_row.saturating_sub(start_row)) as usize);
+        let mut visual_row = 0u32;
+
+        for line_idx in 0..total {
+            if hidden.contains(&line_idx) {
+                continue;
+            }
+            if visual_row >= end_row {
+                break;
+            }
+            if visual_row >= start_row {
+                let text = self.line_text(line_idx);
+                let tokens = tokenize_line(&text, &self.language);
+                let fold_state = if is_fold_start(&text) {
+                    Some(if self.folded_lines.contains(&line_idx) { "closed" } else { "open" })
+                } else {
+                    None
+                };
+                let diag_severity =
+                    self.diagnostics.iter().filter(|d| d.line == line_idx).map(|d| d.severity.clone()).min_by_key(
+                        |sev| match sev.as_str() {
+                            "error" => 0,
+                            "warning" => 1,
+                            "info" => 2,
+                            _ => 3,
+                        },
+                    );
+                out.push(VisibleLine {
+                    line: line_idx,
+                    visual_row,
+                    text,
+                    tokens,
+                    has_breakpoint: self.breakpoints.contains(&line_idx),
+                    fold_state,
+                    git_mark: self.git_marks.get(&line_idx).cloned(),
+                    diag_severity,
                 });
-            out.push(VisibleLine {
-                line: line_idx,
-                text,
-                tokens,
-                has_breakpoint: self.breakpoints.contains(&line_idx),
-                fold_state,
-                git_mark: self.git_marks.get(&line_idx).cloned(),
-                diag_severity,
-            });
+            }
+            visual_row += 1;
         }
         out
     }
@@ -717,95 +793,112 @@ fn is_keyword(word: &str) -> bool {
 
 pub fn tokenize_line(line: &str, lang: &str) -> Vec<TokenSpan> {
     let mut out = Vec::new();
-    let chars: Vec<char> = line.chars().collect();
+    let chars: Vec<(usize, u32, char)> = {
+        let mut v = Vec::with_capacity(line.len());
+        let mut u16_col = 0u32;
+        for (byte_idx, ch) in line.char_indices() {
+            v.push((byte_idx, u16_col, ch));
+            u16_col += ch.len_utf16() as u32;
+        }
+        v
+    };
     let n = chars.len();
+    let total_bytes = line.len() as u32;
+    let total_u16: u32 = line.encode_utf16().count() as u32;
+    let span = |start_i: usize, end_i: usize, kind: &'static str| -> TokenSpan {
+        let (sb, sc, _) = chars[start_i];
+        let (eb, ec) = if end_i < n { (chars[end_i].0 as u32, chars[end_i].1) } else { (total_bytes, total_u16) };
+        TokenSpan { start_col: sc, end_col: ec, start_byte: sb as u32, end_byte: eb, kind }
+    };
+
     let mut i = 0usize;
     let c_prefix = comment_prefix(lang);
 
     while i < n {
+        let ch = chars[i].2;
         // Line comment
-        if (c_prefix == "//" && i + 1 < n && chars[i] == '/' && chars[i + 1] == '/')
-            || (c_prefix == "--" && i + 1 < n && chars[i] == '-' && chars[i + 1] == '-')
-            || (c_prefix == "#" && chars[i] == '#')
+        if (c_prefix == "//" && i + 1 < n && ch == '/' && chars[i + 1].2 == '/')
+            || (c_prefix == "--" && i + 1 < n && ch == '-' && chars[i + 1].2 == '-')
+            || (c_prefix == "#" && ch == '#')
         {
-            out.push(TokenSpan { start_col: i as u32, end_col: n as u32, kind: "comment" });
+            out.push(span(i, n, "comment"));
             break;
         }
 
         // String literal
-        if chars[i] == '"' || chars[i] == '\'' {
-            let q = chars[i];
+        if ch == '"' || ch == '\'' {
+            let q = ch;
             let start = i;
             i += 1;
             while i < n {
-                if chars[i] == '\\' && i + 1 < n {
+                if chars[i].2 == '\\' && i + 1 < n {
                     i += 2;
-                } else if chars[i] == q {
+                } else if chars[i].2 == q {
                     i += 1;
                     break;
                 } else {
                     i += 1;
                 }
             }
-            out.push(TokenSpan { start_col: start as u32, end_col: i as u32, kind: "string" });
+            out.push(span(start, i, "string"));
             continue;
         }
 
         // Number literal
-        if chars[i].is_ascii_digit() {
+        if ch.is_ascii_digit() {
             let start = i;
-            while i < n && (chars[i].is_ascii_alphanumeric() || chars[i] == '.' || chars[i] == '_') {
+            while i < n && (chars[i].2.is_ascii_alphanumeric() || chars[i].2 == '.' || chars[i].2 == '_') {
                 i += 1;
             }
-            out.push(TokenSpan { start_col: start as u32, end_col: i as u32, kind: "number" });
+            out.push(span(start, i, "number"));
             continue;
         }
 
         // Attribute / annotation (@foo)
-        if chars[i] == '@' && i + 1 < n && (chars[i + 1].is_ascii_alphabetic() || chars[i + 1] == '_') {
+        if ch == '@' && i + 1 < n && (chars[i + 1].2.is_ascii_alphabetic() || chars[i + 1].2 == '_') {
             let start = i;
             i += 1;
-            while i < n && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+            while i < n && (chars[i].2.is_ascii_alphanumeric() || chars[i].2 == '_') {
                 i += 1;
             }
-            out.push(TokenSpan { start_col: start as u32, end_col: i as u32, kind: "attr" });
+            out.push(span(start, i, "attr"));
             continue;
         }
 
         // Identifier / keyword / type
-        if chars[i].is_ascii_alphabetic() || chars[i] == '_' {
+        if ch.is_ascii_alphabetic() || ch == '_' {
             let start = i;
-            while i < n && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+            while i < n && (chars[i].2.is_ascii_alphanumeric() || chars[i].2 == '_') {
                 i += 1;
             }
-            let word: String = chars[start..i].iter().collect();
-            let kind = if is_keyword(&word) {
+            let word = &line[chars[start].0..if i < n { chars[i].0 } else { line.len() }];
+            let kind = if is_keyword(word) {
                 "keyword"
             } else if word.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
                 "type"
             } else {
                 "plain"
             };
-            out.push(TokenSpan { start_col: start as u32, end_col: i as u32, kind });
+            out.push(span(start, i, kind));
             continue;
         }
 
-        // Punctuation / whitespace run
+        // Punctuation / whitespace / non-ASCII run
         let start = i;
         i += 1;
         while i < n
-            && !chars[i].is_ascii_alphanumeric()
-            && chars[i] != '_'
-            && chars[i] != '"'
-            && chars[i] != '\''
-            && chars[i] != '/'
-            && chars[i] != '-'
-            && chars[i] != '#'
-            && chars[i] != '@'
+            && !chars[i].2.is_ascii_alphanumeric()
+            && chars[i].2 != '_'
+            && chars[i].2 != '"'
+            && chars[i].2 != '\''
+            && chars[i].2 != '/'
+            && chars[i].2 != '-'
+            && chars[i].2 != '#'
+            && chars[i].2 != '@'
         {
             i += 1;
         }
-        out.push(TokenSpan { start_col: start as u32, end_col: i as u32, kind: "plain" });
+        out.push(span(start, i, "plain"));
     }
 
     out
@@ -848,5 +941,31 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].line, 0);
         assert_eq!(hits[0].start_col, 3);
+    }
+
+    #[test]
+    fn code_folding_hides_block_lines_and_tokens_handle_utf8_bytes() {
+        let mut ed = EditorBuffer::new(
+            "fold".into(),
+            "src/demo.rs".into(),
+            "fn demo() {\n    let msg = \"你好\";\n}\nlet after = 1;",
+        );
+        assert_eq!(ed.visible_lines(0, 10).len(), 4);
+
+        // Toggle fold on line 0: lines 1 and 2 inside `{ ... }` should be hidden.
+        assert!(ed.toggle_fold(0));
+        let folded = ed.visible_lines(0, 10);
+        assert_eq!(folded.len(), 2);
+        assert_eq!(folded[0].line, 0);
+        assert_eq!(folded[0].visual_row, 0);
+        assert_eq!(folded[0].fold_state, Some("closed"));
+        assert_eq!(folded[1].line, 3);
+        assert_eq!(folded[1].visual_row, 1);
+
+        // Unfold and verify UTF-8 byte slicing on line 1 (`"你好"`).
+        assert!(!ed.toggle_fold(0));
+        let line1 = ed.visible_lines(0, 10).into_iter().find(|l| l.line == 1).unwrap();
+        let str_tok = line1.tokens.iter().find(|t| t.kind == "string").unwrap();
+        assert_eq!(&line1.text[str_tok.start_byte as usize..str_tok.end_byte as usize], "\"你好\"");
     }
 }

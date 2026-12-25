@@ -6,19 +6,50 @@ local M = {}
 function M.refresh(state)
     state.tab = state.tab or "prs"
     state.list = state.list or { scroll_y = 0, selected_index = 1 }
-    local cmd = state.tab == "issues" and "github_list_issues" or "github_list_prs"
-    local res, err = ide.invoke(cmd, {})
-    if err or type(res) ~= "table" then
-        state.items = state.items or {}
+    if state.tab == "issues" then
+        local res, err = ide.invoke("gh_api", {
+            repo = nil,
+            request = {
+                method = "GET",
+                path = "issues?state=open&per_page=50",
+                body = nil,
+            },
+        })
+        if err then
+            state.items = {}
+            state.error = tostring(err)
+            return
+        end
+        state.error = nil
+        state.items = type(res) == "table" and res or {}
         return
     end
+
+    local res, err = ide.invoke("gh_pr_list", {
+        repo = nil,
+        query = {
+            state = "open",
+            authorMe = false,
+            reviewRequested = false,
+            assigneeMe = false,
+            search = "",
+            limit = 50,
+        },
+    })
+    if err or type(res) ~= "table" then
+        state.items = state.items or {}
+        state.error = err and tostring(err) or nil
+        return
+    end
+    state.error = nil
     local items = {}
     for _, it in ipairs(res) do
+        local author = type(it.author) == "table" and (it.author.login or "") or tostring(it.author or "")
         table.insert(items, {
             id = tostring(it.number or it.id),
             label = "#" .. tostring(it.number or "") .. " " .. tostring(it.title or ""),
-            secondary = tostring(it.author or ""),
-            badge = tostring(it.state or "OPEN"),
+            secondary = author,
+            badge = tostring(it.state or "open"):upper(),
             body = tostring(it.body or ""),
         })
     end

@@ -37,7 +37,7 @@ impl LuaUi {
         server: Option<Arc<ServerClient>>,
         on_wake: Arc<dyn Fn() + Send + Sync>,
     ) -> mlua::Result<Self> {
-        Self::new_for_window(script_path, project_root, runtime, server, on_wake, None)
+        Self::new_for_window(script_path, project_root, runtime, server, on_wake, None, None)
     }
 
     pub fn new_for_window(
@@ -47,13 +47,15 @@ impl LuaUi {
         server: Option<Arc<ServerClient>>,
         on_wake: Arc<dyn Fn() + Send + Sync>,
         window_id: Option<String>,
+        shared_platform: Option<Arc<Mutex<PlatformState>>>,
     ) -> mlua::Result<Self> {
         let lua = Lua::new();
         let draw_list = Arc::new(Mutex::new(DrawList::default()));
         let reload_pending = Arc::new(AtomicBool::new(false));
         let lua_root = find_lua_root(&script_path);
         let start_time = Instant::now();
-        let platform = Arc::new(Mutex::new(PlatformState::new(&project_root.display().to_string())));
+        let platform = shared_platform
+            .unwrap_or_else(|| Arc::new(Mutex::new(PlatformState::new(&project_root.display().to_string()))));
         let workbench = Arc::new(Mutex::new(WorkbenchState::new()));
         let editors = Arc::new(Mutex::new(EditorManager::default()));
 
@@ -612,7 +614,7 @@ impl LuaUi {
         }
 
         // Phase 1: Rust-backed platform APIs (Theme, i18n, Context/when, Keymap, Actions, Client State)
-        install_platform_apis(&lua, &ide, platform.clone())?;
+        install_platform_apis(&lua, &ide, platform.clone(), on_wake.clone())?;
 
         // Phase 3: Rust-backed workbench state & contribution registries
         install_workbench_apis(&lua, &ide, workbench, start_time)?;
@@ -750,6 +752,10 @@ impl LuaUi {
         Ok(ui)
     }
 
+    pub fn platform(&self) -> Arc<Mutex<PlatformState>> {
+        self.platform.clone()
+    }
+
     pub fn set_theme(&self, name: &str) {
         self.platform.lock().theme.set_theme(name);
     }
@@ -843,7 +849,12 @@ impl LuaUi {
     }
 }
 
-fn install_platform_apis(lua: &Lua, ide: &Table, platform: Arc<Mutex<PlatformState>>) -> mlua::Result<()> {
+fn install_platform_apis(
+    lua: &Lua,
+    ide: &Table,
+    platform: Arc<Mutex<PlatformState>>,
+    on_wake: Arc<dyn Fn() + Send + Sync>,
+) -> mlua::Result<()> {
     // --- Theme & Design Tokens ---
     {
         let p = platform.clone();
@@ -851,10 +862,16 @@ fn install_platform_apis(lua: &Lua, ide: &Table, platform: Arc<Mutex<PlatformSta
     }
     {
         let p = platform.clone();
+        let wake = on_wake.clone();
         ide.set(
             "theme_set",
             lua.create_function(move |_, name: String| {
-                p.lock().theme.set_theme(&name);
+                {
+                    let mut guard = p.lock();
+                    guard.theme.set_theme(&name);
+                    guard.client.set_theme(&name);
+                }
+                wake();
                 Ok(())
             })?,
         )?;
@@ -914,10 +931,17 @@ fn install_platform_apis(lua: &Lua, ide: &Table, platform: Arc<Mutex<PlatformSta
     }
     {
         let p = platform.clone();
+        let wake = on_wake.clone();
         ide.set(
             "theme_zoom_set",
             lua.create_function(move |_, z: f32| {
-                p.lock().theme.set_zoom(z);
+                {
+                    let mut guard = p.lock();
+                    guard.theme.set_zoom(z);
+                    let clamped = guard.theme.zoom();
+                    guard.client.set_zoom(clamped);
+                }
+                wake();
                 Ok(())
             })?,
         )?;
@@ -978,7 +1002,24 @@ fn install_platform_apis(lua: &Lua, ide: &Table, platform: Arc<Mutex<PlatformSta
     }
     {
         let p = platform.clone();
-        ide.set("locale_set", lua.create_function(move |_, loc: String| Ok(p.lock().i18n.set_locale(&loc)))?)?;
+        let wake = on_wake.clone();
+        ide.set(
+            "locale_set",
+            lua.create_function(move |_, loc: String| {
+                let ok = {
+                    let mut guard = p.lock();
+                    let ok = guard.i18n.set_locale(&loc);
+                    if ok {
+                        guard.client.set_locale(&loc);
+                    }
+                    ok
+                };
+                if ok {
+                    wake();
+                }
+                Ok(ok)
+            })?,
+        )?;
     }
 
     // --- Context Keys & `when` clauses ---
@@ -1593,6 +1634,19 @@ fn install_editor_apis(lua: &Lua, ide: &Table, editors: Arc<Mutex<EditorManager>
     {
         let e = editors.clone();
         ide.set(
+            "ed_set_git_marks",
+            lua.create_function(move |lua, (id, marks_val): (String, LuaValue)| {
+                let marks: HashMap<u32, String> = lua.from_value(marks_val)?;
+                if let Some(buf) = e.lock().get_mut(&id) {
+                    buf.git_marks = marks;
+                }
+                Ok(())
+            })?,
+        )?;
+    }
+    {
+        let e = editors.clone();
+        ide.set(
             "ed_find",
             lua.create_function(move |lua, (id, query, case_sensitive): (String, String, Option<bool>)| {
                 match e.lock().get(&id) {
@@ -2174,6 +2228,7 @@ end
                     None,
                     Arc::new(|| {}),
                     Some(kind.to_owned()),
+                    None,
                 )?;
                 let aux_dl = aux.render(900.0, 640.0);
                 assert!(aux.last_error.is_none(), "aux window '{kind}' error: {:?}", aux.last_error);

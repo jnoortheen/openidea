@@ -20,18 +20,18 @@ impl I18nCatalog {
     }
 
     pub fn set_locale(&mut self, locale: &str) -> bool {
-        self.locale = locale.to_owned();
         if locale == "en" {
+            self.locale = "en".to_owned();
             self.active.clear();
             return true;
         }
         if let Some(dir) = self.locales_dir.as_deref()
             && let Some(map) = load_locale_file(dir, locale)
         {
+            self.locale = locale.to_owned();
             self.active = map;
             return true;
         }
-        self.active.clear();
         false
     }
 

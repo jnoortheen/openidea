@@ -6,6 +6,7 @@ pub mod renderer;
 use crate::draw::{CursorKind, MenuItemSpec, UiEvent, WindowSpec};
 use crate::lua_ui::LuaUi;
 use crate::macos::renderer::MetalRenderer;
+use crate::platform::PlatformState;
 use crate::rpc::ServerClient;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
@@ -14,14 +15,16 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSCursor, NSDragOperation, NSDraggingDestination,
     NSDraggingInfo, NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem, NSModalResponseOK, NSOpenPanel, NSPasteboard,
     NSPasteboardTypeFileURL, NSPasteboardTypeString, NSSavePanel, NSTextInputClient, NSTrackingArea,
-    NSTrackingAreaOptions, NSView, NSWindow, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSTrackingAreaOptions, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{
-    NSArray, NSAttributedString, NSNotFound, NSObjectProtocol, NSPoint, NSRange, NSRect, NSString, NSURL,
+    NSArray, NSAttributedString, NSNotFound, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRange, NSRect,
+    NSString, NSURL,
 };
 use objc2_metal::MTLPixelFormat;
 use objc2_quartz_core::CAMetalLayer;
+use parking_lot::Mutex;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -38,9 +41,47 @@ struct AppLaunchCtx {
     project_root: PathBuf,
     runtime: tokio::runtime::Handle,
     server: Option<Arc<ServerClient>>,
+    platform: Arc<Mutex<PlatformState>>,
 }
 
-type SecondaryWindowEntry = (Retained<NSWindow>, Retained<MetalView>);
+struct SecondaryWindowDelegateIvars {
+    window_id: String,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = SecondaryWindowDelegateIvars]
+    struct SecondaryWindowDelegate;
+
+    unsafe impl NSObjectProtocol for SecondaryWindowDelegate {}
+
+    unsafe impl NSWindowDelegate for SecondaryWindowDelegate {
+        #[unsafe(method(windowWillClose:))]
+        fn window_will_close(&self, _notification: &NSNotification) {
+            let id = self.ivars().window_id.clone();
+            let removed = SECONDARY_WINDOWS.with(|map| map.borrow_mut().remove(&id).is_some());
+            if removed {
+                let ptr = ACTIVE_VIEW_PTR.load(Ordering::Acquire);
+                if ptr != 0 {
+                    unsafe {
+                        let view = &*(ptr as *const MetalView);
+                        view.dispatch_event(UiEvent::WindowClosed { id });
+                    }
+                }
+            }
+        }
+    }
+);
+
+impl SecondaryWindowDelegate {
+    fn new(mtm: MainThreadMarker, window_id: String) -> Retained<Self> {
+        let this = mtm.alloc::<Self>().set_ivars(SecondaryWindowDelegateIvars { window_id });
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+type SecondaryWindowEntry = (Retained<NSWindow>, Retained<MetalView>, Retained<SecondaryWindowDelegate>);
 
 thread_local! {
     static APP_CTX: RefCell<Option<AppLaunchCtx>> = const { RefCell::new(None) };
@@ -184,7 +225,7 @@ pub fn open_window(spec: WindowSpec) -> bool {
 
     // If window already exists, update title and bring to front.
     let existing = SECONDARY_WINDOWS.with(|map| {
-        map.borrow().get(&spec.id).map(|(w, _)| {
+        map.borrow().get(&spec.id).map(|(w, _, _)| {
             w.setTitle(&NSString::from_str(&spec.title));
             w.makeKeyAndOrderFront(None);
         })
@@ -204,7 +245,15 @@ pub fn open_window(spec: WindowSpec) -> bool {
 
     let win_id = spec.id.clone();
     let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake_main_view);
-    let Ok(ui) = LuaUi::new_for_window(script, ctx.project_root, ctx.runtime, ctx.server, wake, Some(win_id)) else {
+    let Ok(ui) = LuaUi::new_for_window(
+        script,
+        ctx.project_root,
+        ctx.runtime,
+        ctx.server,
+        wake,
+        Some(win_id),
+        Some(ctx.platform),
+    ) else {
         return false;
     };
     let renderer = MetalRenderer::new();
@@ -231,6 +280,9 @@ pub fn open_window(spec: WindowSpec) -> bool {
     window.setAcceptsMouseMovedEvents(true);
     window.center();
 
+    let delegate = SecondaryWindowDelegate::new(mtm, spec.id.clone());
+    window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+
     let view = MetalView::new(mtm, frame, renderer, ui);
     window.setContentView(Some(&view));
     window.makeFirstResponder(Some(&view));
@@ -238,14 +290,14 @@ pub fn open_window(spec: WindowSpec) -> bool {
     view.redraw_now();
 
     SECONDARY_WINDOWS.with(|map| {
-        map.borrow_mut().insert(spec.id, (window, view));
+        map.borrow_mut().insert(spec.id, (window, view, delegate));
     });
     true
 }
 
 pub fn close_window(id: &str) -> bool {
     let removed = SECONDARY_WINDOWS.with(|map| map.borrow_mut().remove(id));
-    if let Some((window, _)) = removed {
+    if let Some((window, _, _)) = removed {
         window.close();
         let ptr = ACTIVE_VIEW_PTR.load(Ordering::Acquire);
         if ptr != 0 {
@@ -262,7 +314,7 @@ pub fn close_window(id: &str) -> bool {
 
 pub fn focus_window(id: &str) -> bool {
     SECONDARY_WINDOWS.with(|map| {
-        if let Some((window, _)) = map.borrow().get(id) {
+        if let Some((window, _, _)) = map.borrow().get(id) {
             window.makeKeyAndOrderFront(None);
             true
         } else {
@@ -698,7 +750,7 @@ define_class!(
         fn handle_external_wake(&self) {
             self.redraw_now();
             SECONDARY_WINDOWS.with(|map| {
-                for (_, view) in map.borrow().values() {
+                for (_, view, _) in map.borrow().values() {
                     view.redraw_now();
                 }
             });
@@ -808,15 +860,6 @@ pub fn run_app(
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
 
-    APP_CTX.with(|c| {
-        *c.borrow_mut() = Some(AppLaunchCtx {
-            script_path: script_path.clone(),
-            project_root: project_root.clone(),
-            runtime: runtime.clone(),
-            server: server.clone(),
-        });
-    });
-
     install_menu_bar(&app, mtm);
 
     let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake_main_view);
@@ -825,7 +868,11 @@ pub fn run_app(
     }
 
     let renderer = MetalRenderer::new();
-    let ui = LuaUi::new(script_path, project_root, runtime, server, wake)?;
+    let ui = LuaUi::new(script_path.clone(), project_root.clone(), runtime.clone(), server.clone(), wake)?;
+
+    APP_CTX.with(|c| {
+        *c.borrow_mut() = Some(AppLaunchCtx { script_path, project_root, runtime, server, platform: ui.platform() });
+    });
 
     let frame = CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1240.0, height: 800.0 } };
     let style = NSWindowStyleMask::Titled

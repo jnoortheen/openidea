@@ -35,6 +35,18 @@ STATE.http_client = STATE.http_client or {}
 STATE.services_build = STATE.services_build or {}
 STATE.editor_views = STATE.editor_views or {}
 STATE.open_buf_ids = STATE.open_buf_ids or {}
+STATE.doc_ids = STATE.doc_ids or {}
+
+-- Ensure openidea-server has the project open for this window in --stdio mode.
+if ide.server_info() ~= nil then
+    local root = ide.project_root()
+    if root and #root > 0 and STATE.project_opened ~= root then
+        local _, err = ide.invoke("open_project", { path = root })
+        if not err then
+            STATE.project_opened = root
+        end
+    end
+end
 
 local function detect_tab_kind(path)
     local ext = (path:match("%.([^.]+)$") or ""):lower()
@@ -44,6 +56,41 @@ local function detect_tab_kind(path)
         return "markdown"
     end
     return "code"
+end
+
+local function refresh_diagnostics(buf_id, content)
+    if ide.server_info() == nil or not buf_id then
+        return
+    end
+    local text = content or ide.ed_text_for_save(buf_id)
+    if not text then
+        return
+    end
+    local res, err = ide.invoke("lsp_snapshot_diagnostics", {
+        path = buf_id,
+        text = text,
+        request = ide.next_request_id(),
+    })
+    if err or type(res) ~= "table" then
+        return
+    end
+    local mapped = {}
+    for _, d in ipairs(res) do
+        if type(d) == "table" and type(d.range) == "table" and type(d.range.start) == "table" then
+            local sev = type(d.severity) == "string" and d.severity:lower() or "warning"
+            local s_line = d.range.start.line or 0
+            local s_col = d.range.start.col or 0
+            local e_col = (d.range["end"] and d.range["end"].col) or (s_col + 1)
+            table.insert(mapped, {
+                line = s_line,
+                start_col = s_col,
+                end_col = math.max(s_col + 1, e_col),
+                severity = sev,
+                message = d.message or "",
+            })
+        end
+    end
+    ide.ed_set_diagnostics(buf_id, mapped)
 end
 
 local function open_file(path)
@@ -65,6 +112,13 @@ local function open_file(path)
             end
             ide.ed_open(full, full, content or "")
             table.insert(STATE.open_buf_ids, full)
+            if ide.server_info() ~= nil then
+                local doc_res, doc_err = ide.invoke("doc_open", { path = full })
+                if not doc_err and type(doc_res) == "table" and doc_res.id then
+                    STATE.doc_ids[full] = doc_res.id
+                end
+                refresh_diagnostics(full, content or "")
+            end
         end
         STATE.editor_views[full] = STATE.editor_views[full] or {
             scroll_y = 0,
@@ -101,6 +155,7 @@ local function save_active_file()
     if ok then
         ide.ed_mark_saved(id)
         ide.wb_notify("info", "Saved", id:match("([^/]+)$") or id)
+        refresh_diagnostics(id, text)
     else
         ide.wb_notify("error", "Save failed", tostring(err))
     end
@@ -182,6 +237,80 @@ local function run_action(action_id)
                 ide.ed_insert(id, clip)
             end
         end
+    elseif action_id == "editor.gotoDefinition" then
+        local id = active_buf_id()
+        local doc_id = id and STATE.doc_ids[id]
+        local info = id and ide.ed_info(id)
+        if doc_id and info and info.cursors and info.cursors[1] then
+            local c = info.cursors[1].head
+            local locs, err = ide.invoke("lsp_goto", {
+                doc = doc_id,
+                pos = { line = c.line, col = c.col },
+                kind = "definition",
+                exact = nil,
+            })
+            if not err and type(locs) == "table" and locs[1] and locs[1].path then
+                local loc = locs[1]
+                open_file(loc.path)
+                local target = loc.path:sub(1, 1) == "/" and loc.path or (ide.project_root() .. "/" .. loc.path)
+                if type(loc.range) == "table" and type(loc.range.start) == "table" then
+                    ide.ed_set_cursor(target, loc.range.start.line or 0, loc.range.start.col or 0, false)
+                end
+            else
+                ide.wb_notify("info", "Go to Definition", "No definition found")
+            end
+        end
+    elseif action_id == "editor.hover" then
+        local id = active_buf_id()
+        local doc_id = id and STATE.doc_ids[id]
+        local info = id and ide.ed_info(id)
+        if doc_id and info and info.cursors and info.cursors[1] and STATE.editor_views[id] then
+            local c = info.cursors[1].head
+            local res, err = ide.invoke("lsp_hover", {
+                request = ide.next_request_id(),
+                doc = doc_id,
+                pos = { line = c.line, col = c.col },
+            })
+            if not err and type(res) == "table" and res.markdown then
+                STATE.editor_views[id].hover = {
+                    x = math.max(80, STATE.mouse.x),
+                    y = math.max(80, STATE.mouse.y),
+                    markdown = res.markdown,
+                }
+            end
+        end
+    elseif action_id == "editor.completion" then
+        local id = active_buf_id()
+        local info = id and ide.ed_info(id)
+        if id and info and info.cursors and info.cursors[1] and STATE.editor_views[id] then
+            local c = info.cursors[1].head
+            local text = ide.ed_text_for_save(id) or ""
+            local res, err = ide.invoke("lsp_snapshot_completion", {
+                path = id,
+                text = text,
+                pos = { line = c.line, col = c.col },
+                request = ide.next_request_id(),
+            })
+            if not err and type(res) == "table" and #res > 0 then
+                local items = {}
+                for _, it in ipairs(res) do
+                    if type(it) == "table" and it.label then
+                        table.insert(items, {
+                            id = it.label,
+                            label = it.label,
+                            secondary = it.detail or it.labelDescription or "",
+                            insert_text = it.insertText or it.label,
+                        })
+                    end
+                end
+                if #items > 0 then
+                    STATE.editor_views[id].completions = {
+                        items = items,
+                        state = { scroll_y = 0, selected_index = 1 },
+                    }
+                end
+            end
+        end
     elseif action_id == "toolwindow.vcs.toggle" then
         ide.wb_toggle_tool_window("vcs")
         Vcs.refresh(STATE.vcs)
@@ -234,6 +363,9 @@ if not STATE.initialized then
         { id = "editor.redo", title = "Redo", category = "Edit" },
         { id = "editor.toggleComment", title = "Toggle Line Comment", category = "Edit" },
         { id = "editor.duplicateLine", title = "Duplicate Line", category = "Edit" },
+        { id = "editor.gotoDefinition", title = "Go to Definition", category = "Navigate" },
+        { id = "editor.hover", title = "Show Quick Documentation (Hover)", category = "Navigate" },
+        { id = "editor.completion", title = "Trigger Code Completion", category = "Edit" },
         { id = "toolwindow.vcs.toggle", title = "Toggle Commit Tool Window", category = "View" },
         { id = "toolwindow.terminal.toggle", title = "Toggle Terminal", category = "View" },
         { id = "toolwindow.problems.toggle", title = "Toggle Problems", category = "View" },
@@ -262,6 +394,8 @@ if not STATE.initialized then
     ide.keymap_bind("Cmd+C", "editor.copy")
     ide.keymap_bind("Cmd+X", "editor.cut")
     ide.keymap_bind("Cmd+V", "editor.paste")
+    ide.keymap_bind("Cmd+B", "editor.gotoDefinition")
+    ide.keymap_bind("Ctrl+Space", "editor.completion")
 
     ide.set_menu_bar({
         {
@@ -312,16 +446,32 @@ local function drain_server_events()
             if cid and STATE.terminal.channel_id == cid and type(payload) == "string" then
                 Terminal.append_output(STATE.terminal, payload)
             elseif cid and STATE.search.search_channel == cid and type(payload) == "table" then
-                local path = payload.path or payload.file
-                if path then
-                    table.insert(STATE.search.items, {
-                        id = path .. ":" .. tostring(payload.line or 0),
-                        label = (path:match("([^/]+)$") or path) .. ":" .. tostring((payload.line or 0) + 1),
-                        secondary = payload.text or path,
-                        path = path,
-                        line = payload.line,
-                        kind = "file",
-                    })
+                if payload.type == "file" and type(payload.file) == "table" then
+                    local fpath = payload.file.path or payload.file.relPath
+                    local rel = payload.file.relPath or fpath
+                    if fpath then
+                        for _, m in ipairs(payload.file.matches or {}) do
+                            local line_num = m.line or 0
+                            table.insert(STATE.search.items, {
+                                id = fpath .. ":" .. tostring(line_num),
+                                label = (rel:match("([^/]+)$") or rel) .. ":" .. tostring(line_num + 1),
+                                secondary = m.text or rel,
+                                path = fpath,
+                                line = line_num,
+                                kind = "file",
+                            })
+                        end
+                    end
+                end
+            elseif cid and STATE.run_debug.channel_id == cid then
+                local text = type(payload) == "table" and (payload.data or payload.text) or payload
+                if type(text) == "string" and #text > 0 then
+                    STATE.run_debug.output_lines = STATE.run_debug.output_lines or {}
+                    for part in (text .. "\n"):gmatch("(.-)\n") do
+                        if #part > 0 then
+                            table.insert(STATE.run_debug.output_lines, part)
+                        end
+                    end
                 end
             end
         end
@@ -338,6 +488,8 @@ function on_event(ev)
         STATE.mouse.click_count = ev.click_count or 1
         STATE.mouse.shift = ev.shift
         STATE.mouse.alt = ev.alt
+        local tr = STATE.terminal.last_rect
+        STATE.terminal.focused = (tr ~= nil and UI.hit(ev.x, ev.y, tr.x, tr.y, tr.w, tr.h))
     elseif ev.type == "mouse_up" then
         STATE.mouse.up = true
         STATE.mouse.down = false
@@ -366,6 +518,10 @@ function on_event(ev)
                 run_action(item.id)
             elseif item.path then
                 open_file(item.path)
+                if item.line then
+                    local full = item.path:sub(1, 1) == "/" and item.path or (ide.project_root() .. "/" .. item.path)
+                    ide.ed_set_cursor(full, item.line, 0, false)
+                end
             end
         end) then
             return
@@ -411,8 +567,46 @@ function on_event(ev)
             UI.input_handle_key(STATE.http_client.url, ev)
             return
         end
+        if STATE.terminal.focused and STATE.terminal.term_id then
+            if ev.ctrl and ev.text and ev.text:lower() == "c" then
+                Terminal.send_input(STATE.terminal, "\x03")
+            elseif ev.key_code == 36 then
+                Terminal.send_input(STATE.terminal, "\r")
+            elseif ev.key_code == 51 then
+                Terminal.send_input(STATE.terminal, "\x7f")
+            elseif ev.key_code == 48 then
+                Terminal.send_input(STATE.terminal, "\t")
+            elseif ev.text and #ev.text > 0 and not ev.cmd then
+                Terminal.send_input(STATE.terminal, ev.text)
+            end
+            return
+        end
 
         if id and ide.ed_info(id) then
+            local vs = STATE.editor_views[id]
+            if vs and vs.completions and #vs.completions.items > 0 then
+                if ev.key_code == 53 then -- Escape
+                    vs.completions = nil
+                    return
+                elseif ev.key_code == 125 then -- Down
+                    vs.completions.state.selected_index = math.min(#vs.completions.items, (vs.completions.state.selected_index or 1) + 1)
+                    return
+                elseif ev.key_code == 126 then -- Up
+                    vs.completions.state.selected_index = math.max(1, (vs.completions.state.selected_index or 1) - 1)
+                    return
+                elseif ev.key_code == 36 then -- Enter
+                    local chosen = vs.completions.items[vs.completions.state.selected_index or 1]
+                    if chosen and (chosen.insert_text or chosen.label) then
+                        ide.ed_insert(id, chosen.insert_text or chosen.label)
+                    end
+                    vs.completions = nil
+                    return
+                end
+            end
+            if vs and vs.hover and ev.key_code == 53 then
+                vs.hover = nil
+                return
+            end
             if ev.key_code == 36 then -- Enter
                 ide.ed_newline(id)
             elseif ev.key_code == 48 then -- Tab
@@ -505,6 +699,10 @@ function render(ctx)
             run_action(item.id)
         elseif item.path then
             open_file(item.path)
+            if item.line then
+                local full = item.path:sub(1, 1) == "/" and item.path or (ide.project_root() .. "/" .. item.path)
+                ide.ed_set_cursor(full, item.line, 0, false)
+            end
         end
     end, STATE.mouse)
 

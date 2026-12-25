@@ -6,25 +6,32 @@ local M = {}
 function M.refresh(state)
     state.list = state.list or { scroll_y = 0, selected_index = 1 }
     state.commit_msg = state.commit_msg or { value = "", focused = false }
+    local br_res, br_err = ide.invoke("vcs_branch_info", { repo = nil })
+    if not br_err and type(br_res) == "table" and br_res.head then
+        state.branch = br_res.head
+    else
+        state.branch = state.branch or "main"
+    end
+
     local res, err = ide.invoke("vcs_status", {})
     if err or type(res) ~= "table" then
         state.changes = state.changes or {}
-        state.branch = state.branch or "main"
         return
     end
-    state.branch = res.branch or "main"
     local items = {}
-    local files = res.files or res.changes or {}
-    for _, f in ipairs(files) do
-        local path = f.path or tostring(f)
-        local status = f.status or "M"
-        table.insert(items, {
-            id = path,
-            label = path:match("([^/]+)$") or path,
-            secondary = path,
-            badge = status,
-            path = path,
-        })
+    for _, f in ipairs(res) do
+        if type(f) == "table" then
+            local path = f.relPath or f.path or tostring(f)
+            local kind = f.unstaged or f.staged or "modified"
+            local badge = type(kind) == "string" and kind:sub(1, 1):upper() or "M"
+            table.insert(items, {
+                id = path,
+                label = path:match("([^/]+)$") or path,
+                secondary = path,
+                badge = badge,
+                path = f.path or path,
+            })
+        end
     end
     state.changes = items
     ide.wb_set_badge("vcs", #items > 0 and tostring(#items) or nil)
@@ -61,7 +68,17 @@ function M.render(rect, state, on_open_file, mouse)
     UI.input(rect.x + 8, fy + 8, rect.w - 16, 26, state.commit_msg, { placeholder = "Commit message..." }, mouse)
     if UI.button(rect.x + 8, fy + 40, rect.w - 16, 26, { label = "Commit", variant = "primary" }, mouse) then
         if #(state.commit_msg.value or "") > 0 then
-            local _, err = ide.invoke("vcs_commit", { message = state.commit_msg.value })
+            local _, err = ide.invoke("vcs_commit", {
+                repo = nil,
+                message = state.commit_msg.value,
+                options = {
+                    amend = false,
+                    signOff = false,
+                    author = nil,
+                    runHooks = true,
+                },
+                request = ide.next_request_id(),
+            })
             if not err then
                 state.commit_msg.value = ""
                 ide.wb_notify("info", "Committed", "Changes committed successfully")

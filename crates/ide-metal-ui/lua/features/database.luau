@@ -8,21 +8,56 @@ function M.run_query(state)
     if #sql == 0 then
         return
     end
-    local res, err = ide.invoke("db_query", { sql = sql })
+    if not state.source_id then
+        local sources, serr = ide.invoke("db_sources", {})
+        if serr or type(sources) ~= "table" or not sources[1] or not sources[1].id then
+            state.result_lines = { "\27[31mNo configured data sources" .. (serr and (": " .. tostring(serr)) or "") .. "\27[0m" }
+            return
+        end
+        state.source_id = sources[1].id
+    end
+
+    local res, err = ide.invoke("db_execute", {
+        request = ide.next_request_id(),
+        id = state.source_id,
+        statements = {
+            { from = 0, to = ide.utf16_len(sql), text = sql },
+        },
+        skip = 0,
+        maxRows = 100,
+        schema = nil,
+        cellLimit = 256,
+        console = nil,
+        consoleManual = nil,
+    })
     if err or type(res) ~= "table" then
         state.result_lines = { "\27[31mQuery error: " .. tostring(err or "no connection") .. "\27[0m" }
         return
     end
     local lines = {}
-    if type(res.columns) == "table" then
-        table.insert(lines, "\27[36m" .. table.concat(res.columns, " | ") .. "\27[0m")
-    end
-    for _, row in ipairs(res.rows or {}) do
-        local cells = {}
-        for _, v in ipairs(row) do
-            table.insert(cells, tostring(v))
+    for _, outcome in ipairs(res) do
+        if outcome.error then
+            table.insert(lines, "\27[31m" .. tostring(outcome.error) .. "\27[0m")
+        elseif type(outcome.result) == "table" then
+            local qres = outcome.result
+            if type(qres.columns) == "table" and #qres.columns > 0 then
+                local col_names = {}
+                for _, c in ipairs(qres.columns) do
+                    table.insert(col_names, type(c) == "table" and tostring(c.name or "") or tostring(c))
+                end
+                table.insert(lines, "\27[36m" .. table.concat(col_names, " | ") .. "\27[0m")
+            end
+            for _, row in ipairs(qres.rows or {}) do
+                local cells = {}
+                for _, v in ipairs(row) do
+                    table.insert(cells, v == nil and "NULL" or tostring(v))
+                end
+                table.insert(lines, table.concat(cells, " | "))
+            end
         end
-        table.insert(lines, table.concat(cells, " | "))
+    end
+    if #lines == 0 then
+        table.insert(lines, "Statement executed (0 rows).")
     end
     state.result_lines = lines
 end

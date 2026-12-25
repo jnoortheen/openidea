@@ -28,23 +28,47 @@ function M.render(rect, state, mouse)
 
     if state.mode == "debug" then
         local steps = {
-            { id = "continue", label = "Continue", cmd = "debug_continue" },
-            { id = "over", label = "Step Over", cmd = "debug_step_over" },
-            { id = "into", label = "Step Into", cmd = "debug_step_into" },
-            { id = "out", label = "Step Out", cmd = "debug_step_out" },
-            { id = "stop", label = "Stop", cmd = "debug_stop" },
+            { id = "continue", label = "Continue", kind = "resume" },
+            { id = "over", label = "Step Over", kind = "over" },
+            { id = "into", label = "Step Into", kind = "into" },
+            { id = "out", label = "Step Out", kind = "out" },
+            { id = "stop", label = "Stop", kind = "stop" },
         }
         for _, s in ipairs(steps) do
             local w = math.max(54, ide.measure_text(s.label, 12, { font = "ui" }) + 18)
             if UI.button(bx, rect.y + 3, w, 24, { label = s.label, variant = "secondary" }, mouse) then
-                ide.invoke(s.cmd, {})
+                if not state.session_id then
+                    ide.wb_notify("info", "Debugger", "No active debug session")
+                elseif s.kind == "resume" then
+                    ide.invoke("debug_resume", { session = state.session_id, threadId = state.thread_id or 1 })
+                elseif s.kind == "stop" then
+                    ide.invoke("debug_stop", { session = state.session_id })
+                    state.session_id = nil
+                else
+                    ide.invoke("debug_step", { session = state.session_id, threadId = state.thread_id or 1, kind = s.kind })
+                end
             end
             bx += w + 4
         end
     else
         if UI.button(bx, rect.y + 3, 76, 24, { label = "Run Task", variant = "secondary" }, mouse) then
-            table.insert(state.output_lines, "\27[32m> Running project build/test...\27[0m")
-            ide.invoke("run_start", {})
+            local configs, cfg_err = ide.invoke("run_configs", {})
+            if cfg_err or type(configs) ~= "table" or #configs == 0 then
+                table.insert(state.output_lines, "No run configurations found" .. (cfg_err and (": " .. tostring(cfg_err)) or "."))
+            else
+                local cfg = configs[1]
+                local chan = ide.next_channel_id()
+                state.channel_id = chan
+                table.insert(state.output_lines, "\27[32m> Running " .. tostring(cfg.name or "task") .. "...\27[0m")
+                local _, run_err = ide.invoke("run_start", {
+                    config = cfg,
+                    onOutput = chan,
+                    request = ide.next_request_id(),
+                })
+                if run_err then
+                    table.insert(state.output_lines, "\27[31mRun failed: " .. tostring(run_err) .. "\27[0m")
+                end
+            end
         end
         bx += 82
         if UI.button(bx, rect.y + 3, 56, 24, { label = "Clear", variant = "ghost" }, mouse) then
