@@ -24,7 +24,7 @@ import { activeRepository } from "./activeRepository";
 import { isProtectedBranch } from "./branches";
 import { validateBranchName } from "./branchOps";
 import { isDialogOpen, openDialog } from "./dialogs";
-import { useBranches } from "./gitMenuDialogs";
+import { useBranches } from "./branchQueries";
 import { saveVcsSetting } from "./settingsUi";
 import { formatTime } from "./model";
 import { githubHttpsFailureHelp } from "./githubHttpsFailure";
@@ -1021,7 +1021,7 @@ function MultiPushDialog({
                 }
                 handleRef={tree}
                 rowHeight={rowHeight}
-                aria-label="Outgoing commits"
+                aria-label={tx("Outgoing commits")}
                 className={styles.boxList}
                 empty={
                   <span>
@@ -1451,7 +1451,7 @@ function PushDialog({
           activeIndex={shownCommit}
           onActiveChange={setShownCommit}
           rowHeight={rowHeight}
-          aria-label="Outgoing commits"
+          aria-label={tx("Outgoing commits")}
           className={styles.boxList}
           empty={<span>{upstream ? tx("Everything is up to date") : tx("No commits")}</span>}
           renderItem={(c) => <PushCommitSubject commit={c} />}

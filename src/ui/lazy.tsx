@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType } from "react";
+import { useEffect, useState, type ComponentType, type FunctionComponent } from "react";
 
 /** Loaders of the components that opted into `prefetch`, in registration order. */
 const prefetched: Array<{ load: () => Promise<unknown>; when?: () => boolean }> = [];
@@ -6,15 +6,15 @@ const prefetched: Array<{ load: () => Promise<unknown>; when?: () => boolean }> 
 type LazyOptions = {
   /**
    * Load this component's code in the background after start-up (see
-   * `prefetchLazyComponents`). Set it only for views most users open early via
-   * keyboard, where a blank first frame would be noticeable; every prefetched
-   * chunk costs download, parse and heap in every window, opened or not.
+   * `prefetchLazyComponents`). Only for small popups opened by a shortcut and typed into at once:
+   * a prefetched chunk costs parse time and heap in every session, opened or not. A view with a
+   * button loads ahead with {@link preloadLazy} when the pointer reaches it.
    * Pass a predicate to prefetch only when the view is relevant to the current session.
    */
   prefetch?: boolean | (() => boolean);
 };
 
-export type LazyComponent<P extends object = Record<string, never>> = ComponentType<P> & {
+export type LazyComponent<P extends object = Record<string, never>> = FunctionComponent<P> & {
   preload(): Promise<ComponentType<P>>;
 };
 
@@ -65,6 +65,12 @@ export function lazyComponent<P extends object>(
   }
   LazyComponent.preload = get;
   return LazyComponent;
+}
+
+/** Starts loading `component`, if it is lazy, before the click that shows it. */
+export function preloadLazy(component: object | undefined): void {
+  // A failed load is tried again, and reported, when the component renders.
+  if (component && "preload" in component) (component as LazyComponent).preload().catch(() => {});
 }
 
 /**

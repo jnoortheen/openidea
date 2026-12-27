@@ -437,6 +437,12 @@ export const intellijMacos: Record<string, string[]> = {
   "vcs.reformatCommitMessage": ["Meta+Alt+L"],
   "vcs.update": ["Meta+T"],
   "vcs.rollback": ["Meta+Alt+Z"],
+  // The agent's change at the caret (keyWhen).
+  "agents.review.undoChange": ["Alt+Shift+Backspace"],
+  "agents.review.keepChange": [],
+  "agents.review.keepFile": [],
+  "agents.review.nextChange": ["Alt+Shift+PageDown"],
+  "agents.review.previousChange": ["Alt+Shift+PageUp"],
   "vcs.addToVcs": ["Meta+Alt+A"],
   "vcs.showDiff": ["Meta+D"],
   "vcs.log.changes.showDiff": ["Meta+D"],
@@ -481,6 +487,7 @@ export const intellijMacos: Record<string, string[]> = {
   // Diff viewer (after Debug: F7 / ⇧F7 / F4 / ⌘↓ there win while a diff is focused)
   "editor.resetFontSize": [],
   "editor.resetFontSizeAll": [],
+  "merge.apply": ["Meta+Enter"],
   "diff.nextDifference": ["F7"],
   "diff.prevDifference": ["Shift+F7"],
   "diff.jumpToSource": jumpToSource,

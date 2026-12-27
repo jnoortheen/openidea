@@ -546,6 +546,9 @@ const batchLanguageDescription = LanguageDescription.of({
 
 const BUILTIN_MODES: readonly LanguageDescription[] = [...languageData, batchLanguageDescription];
 
+/** The modes `@codemirror/language-data` lacks or that replace its own (Svelte, Astro, Batch, …). */
+export const ownModes: readonly LanguageDescription[] = [...OWN_MODES, batchLanguageDescription];
+
 export function findLanguageDescription(uiMode: string | null, path: string): LanguageDescription | null {
   if (uiMode) {
     const custom = customFileTypeMode(uiMode);
@@ -1003,6 +1006,9 @@ export function loadedSupport(desc: LanguageDescription | null): LanguageSupport
 }
 
 const COLON_INDENT_LANGS = new Set(["gdscript", "python"]);
+
+/** Whether indentation alone ends the language's blocks, so it can't be computed for a line that starts one. */
+export const indentationBased = (language: string | undefined) => COLON_INDENT_LANGS.has(language ?? "");
 const DEDENT_STATEMENT = /^\s*(?:pass|break|continue|return|raise)\b/;
 const KEYWORD_OPEN_LANGS = new Set(["elixir", "ruby", "lua"]);
 const KEYWORD_OPEN =

@@ -463,6 +463,12 @@ export const vscodeMacos: Record<string, string[]> = {
   "vcs.reformatCommitMessage": ["Alt+Shift+F"],
   "vcs.update": [],
   "vcs.rollback": [],
+  // The agent's change at the caret (keyWhen).
+  "agents.review.undoChange": ["Alt+Shift+Backspace"],
+  "agents.review.keepChange": [],
+  "agents.review.keepFile": [],
+  "agents.review.nextChange": ["Alt+Shift+PageDown"],
+  "agents.review.previousChange": ["Alt+Shift+PageUp"],
   "vcs.addToVcs": [],
   "vcs.showDiff": [],
   "vcs.log.changes.showDiff": [],
@@ -538,6 +544,7 @@ export const vscodeMacos: Record<string, string[]> = {
   "markdown.editorAndPreview": ["Meta+K V"],
   "markdown.previewOnly": ["Meta+Shift+V"],
   // Diff editor (VS Code: workbench.action.compareEditor.nextChange / previousChange)
+  "merge.apply": [],
   "diff.nextDifference": ["F7"],
   "diff.applyLeftSide": [],
   "diff.applyRightSide": [],

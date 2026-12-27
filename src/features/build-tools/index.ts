@@ -23,8 +23,6 @@ import {
   toolWindowService,
 } from "@/workbench/contributions";
 import { lazyComponent } from "@/ui";
-const GradleView = lazyComponent<{ id: string }>(() => import("./BuildToolView").then((m) => m.GradleView));
-const MavenView = lazyComponent<{ id: string }>(() => import("./BuildToolView").then((m) => m.MavenView));
 import { SbtView, sbtExpandableKeys, useSbtTree } from "./SbtView";
 import { EditStartersHost, springPom } from "./EditStarters";
 import { ExecutePopupHost } from "./ExecutePopup";
@@ -35,6 +33,7 @@ import { beforeLaunchBuildConfig, buildToolsRunAnything } from "./runAnything";
 import { unresolvedCatalogReferences } from "./unresolvedCatalogReferences";
 import { versionCatalogExtension } from "./versionCatalog";
 import { registerBuildReloadBanner } from "./reloadBanner";
+import { registerUnlinkedBuilds } from "./unlinkedBuild";
 import { registerUnlinkedPom } from "./unlinkedPom";
 import { openMavenSettingsXml } from "./settingsXml";
 import {
@@ -81,6 +80,9 @@ import {
   toggleSkipTests,
   useBuild,
 } from "./store";
+
+const GradleView = lazyComponent(() => import("./BuildToolView").then((m) => m.GradleView));
+const MavenView = lazyComponent(() => import("./BuildToolView").then((m) => m.MavenView));
 
 export const MAVEN_WHEN = "projectOpen && build.maven";
 export const GRADLE_WHEN = "projectOpen && build.gradle";
@@ -337,6 +339,7 @@ export function activate(): () => void {
     registerRunAnythingProvider(buildToolsRunAnything),
     registerBuildToolLaunch(beforeLaunchBuildConfig),
     registerUnlinkedPom(),
+    registerUnlinkedBuilds(),
     registerBuildReloadBanner(),
     registerEditorKind({
       kind: ANALYZER_KIND,

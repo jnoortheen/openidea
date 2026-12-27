@@ -6,13 +6,14 @@
 import { createElement } from "react";
 import { onPhoneReconnect } from "@/phone/session";
 import { phoneServes } from "@/phone/route";
-import { registerActions } from "@/platform/actions";
+import { registerActions, executeAction } from "@/platform/actions";
+import { lazyFunction } from "@/platform/lazyFunction";
 import { useProject } from "@/platform/project";
+import { registerEditorContribution } from "@/editor/api";
 import { projectLocation, useRemote } from "@/platform/remote";
 import { tx } from "@/platform/i18n";
 import { clearContext, setContext } from "@/platform/context";
 import { onWorkflowSettingsChange, workflowSettings } from "@/platform/workflowSettings";
-import { executeAction } from "@/platform/actions";
 import { Badge, lazyComponent, lazyWhen } from "@/ui";
 import { isVirtualUri } from "@/platform/virtualDocs";
 import { call, commands } from "@/platform/ipc";
@@ -52,7 +53,7 @@ import {
   swarmKey,
   TASK_DRAG,
   TOOL_WINDOW,
-  isInterrupted,
+  waitingTasks,
 } from "./model";
 import { collectBatchTasks } from "./compareModel";
 import {
@@ -68,10 +69,12 @@ import {
   setAutomatedRunFilter,
   useAutomations,
 } from "./automationsModel";
-import { openWorkspaceObservability, openSessionUsage, type TurnUsageTarget } from "./observabilityModel";
+import type { TurnUsageTarget } from "./observabilityModel";
 import { hasSelection, trackEditorCopies } from "./references";
 import { activateAgentDiffReview } from "./AgentDiffReview";
 import { registerSelectionButton } from "./selectionButton";
+import { registerReviewActions } from "./review/actions";
+import { reviewExtension } from "./review/editor";
 import { sendToAgent } from "./terminalAgent";
 import { copyAgentReferenceActions, registerCopyAgentReference } from "./copyReference";
 import { diagnoseTestFailure, isTestFailure } from "./testFailure";
@@ -123,6 +126,7 @@ import { sortTasksBy } from "./storeOrganize";
 import { installReadAloud } from "./readAloud";
 import { replyActions } from "./replyActions";
 import { copyImageAction } from "./imageActions";
+import { watchAppBadge } from "./appBadge";
 import { watchTaskbarFlash } from "./taskbarFlash";
 import { activateTaskWindows, moveTaskToWindow, prepareTaskWindowInput, taskTabClosed } from "./taskWindows";
 import { auxiliaryWindow } from "@/platform/auxWindow";
@@ -188,6 +192,10 @@ function trackTabIcons(): () => void {
 /** A lightweight editor window has agents only once it shows a conversation. */
 const agentsHere = () => !auxiliaryWindow() || useAgents.getState().loaded;
 
+const observability = () => import("./observabilityModel");
+const openSessionUsage = lazyFunction(observability, "openSessionUsage");
+const openWorkspaceObservability = lazyFunction(observability, "openWorkspaceObservability");
+
 export function activate(): () => void {
   // Messages expand `~/` paths with it: known before the first conversation renders.
   void loadHomeDir();
@@ -223,6 +231,7 @@ export function activate(): () => void {
     registerActions(copyAgentReferenceActions),
     registerCopyAgentReference(),
     watchTaskbarFlash(),
+    watchAppBadge(),
     registerAgentContextSource({
       id: "changes",
       title: "Changes",
@@ -280,11 +289,7 @@ export function activate(): () => void {
       plainTitle: true,
       headerActions: lazyComponent(() => import("./AgentsView").then((m) => m.AgentsHeaderActions)),
       useBadge: () => {
-        const n = useAgents(
-          (s) =>
-            [...s.tasks.values()].filter((t) => t.status === "needsInput" || isInterrupted(t) || s.unread.has(t.id))
-              .length,
-        );
+        const n = useAgents((s) => waitingTasks(s.tasks.values(), s.unread).length);
         return n || null;
       },
     }),
@@ -492,6 +497,8 @@ export function activate(): () => void {
     }),
     registerStatusItem({ id: "agents.status", align: "right", priority: 3, title: "Agents", component: AgentsStatus }),
     registerSelectionButton(),
+    registerEditorContribution({ id: "agents.review", extensions: reviewExtension }),
+    registerReviewActions(),
     registerMenuGroup({
       id: "agents.send",
       menus: ["editor", "editorTab", "projectView"],
@@ -608,7 +615,7 @@ export function activate(): () => void {
           !!useAgents.getState().docked,
         run: ({ arg }) => {
           if (isTurnUsageTarget(arg)) {
-            openSessionUsage(arg.task, arg.facet, { kind: "turn", turn: arg.turn }, arg.focusEntry);
+            void openSessionUsage(arg.task, arg.facet, { kind: "turn", turn: arg.turn }, arg.focusEntry);
             return;
           }
           const input = maybeEditorService()?.activeInput?.();
@@ -618,7 +625,7 @@ export function activate(): () => void {
               : input?.kind === SESSION_KIND
                 ? (input.data as { task: string }).task
                 : useAgents.getState().docked;
-          if (task) openSessionUsage(task);
+          if (task) void openSessionUsage(task);
         },
       },
       {

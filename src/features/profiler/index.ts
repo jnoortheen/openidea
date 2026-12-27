@@ -2,6 +2,7 @@
  * Run with Profiler (IDEA's "Profile" executor): samples a run with an external
  * profiler and shows the snapshot as a flame graph, call tree and method list.
  */
+import { lazyComponent } from "@/ui";
 import { executeAction, registerActions } from "@/platform/actions";
 import { useProject } from "@/platform/project";
 import {
@@ -12,15 +13,13 @@ import {
   registerToolWindow,
   type EditorBanner,
 } from "@/workbench/contributions";
-import { lazyComponent } from "@/ui";
 import { isJfrPath, isSnapshotPath, openSnapshotFiles, showCpuProfiles } from "./cpuProfiles";
 import { profilerExecutor } from "./executor";
-const ProfilerView = lazyComponent<{ id: string }>(() => import("./ProfilerView").then((m) => m.ProfilerView));
-const ProfilerTabs = lazyComponent<{ id: string }>(() => import("./ProfilerView").then((m) => m.ProfilerTabs));
-const ProfilerHeaderActions = lazyComponent<{ id: string }>(() =>
-  import("./ProfilerView").then((m) => m.ProfilerHeaderActions),
-);
 import { resetProfiler } from "./store";
+
+const ProfilerHeaderActions = lazyComponent(() => import("./ProfilerView").then((m) => m.ProfilerHeaderActions));
+const ProfilerTabs = lazyComponent(() => import("./ProfilerView").then((m) => m.ProfilerTabs));
+const ProfilerView = lazyComponent(() => import("./ProfilerView").then((m) => m.ProfilerView));
 
 // cProfile snapshots are binary: they open in the hex viewer, which shows no banners.
 function useCpuProfileBanner(path: string): EditorBanner | null {

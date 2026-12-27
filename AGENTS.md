@@ -19,6 +19,7 @@ Rust + Tauri 2 desktop IDE. Default theme: Islands Light (`src/styles/tokens.css
 - **Commands:** return `IdeResult<T>`, declare once on the impl: `#[command(trust = …)]` in `ide-host::ops` + `domain!` list (`#[desktop_command(trust = …)]` + `desktop_domain!` for desktop-only). Regenerate `src/bindings.ts` after IPC type changes.
 - **Async/IPC:** stream via `tauri::ipc::Channel<T>`; cancel via UI-allocated `RequestId` + `cancel_request`; notify via `IdeEvent` / `EventSink`. Never block UI or Tauri command threads (`spawn_blocking`/rayon + `CancellationToken`).
 - **Frontend boundaries:** features never import each other—use actions, contributions, and services. Every user-invocable behaviour is an action with a stable id; default shortcuts live in `src/platform/keymaps/`.
+- **Lazy startup:** a feature's `index.ts` registers; views, dialogs, parsers and what actions do load on first use (`lazyComponent`, `lazyWhen`, `lazyFunction`, `activateForLanguages`). `pnpm check:bundle` budgets what each window loads at start (`docs/en/contribute/architecture/frontend.mdx`).
 - **UI & styling:** CSS Modules + `--space-*`/colour tokens only (no hex literals). Icons from `src/ui/icons.tsx` (no emoji). Real `<button>`/`<input>`, `aria-label` + tooltip on icon buttons. Keyboard-first; check Islands Light/Dark and narrow widths. Restructuring layout/defaults needs maintainer approval (`needs-decision`).
 - **Text catalog:** add every new user-visible string to both `src/platform/locales/text/en.json` and `zh.json` (`textCatalog.test.ts` enforces it).
 - **WebKit regex:** no lookbehind in frontend regexes (`src/platform/webkitCompatibility.test.ts`).
@@ -29,7 +30,7 @@ Rust + Tauri 2 desktop IDE. Default theme: Islands Light (`src/styles/tokens.css
 
 - **Dev:** `pnpm tauri dev` (Node ≥ 22.22.2, 22.x), `pnpm dev:app` (global Tauri API), `pnpm dev:status`. Never use raw `pnpm exec tauri dev`.
 - **Single frontend test:** `pnpm vitest run <path>` — `pnpm test -- <path>` ignores the filter and runs the entire suite.
-- **Checks:** `pnpm typecheck` (vitest doesn't type-check), `pnpm lint`, `pnpm format:check`, `pnpm knip`, `pnpm test`, `pnpm build`, `pnpm gen:bindings`, `pnpm gen:theme-docs`.
+- **Checks:** `pnpm typecheck` (vitest doesn't type-check), `pnpm lint`, `pnpm format:check`, `pnpm knip`, `pnpm test`, `pnpm build`, `pnpm check:bundle`, `pnpm gen:bindings`, `pnpm gen:theme-docs`.
 - **Rust:** `cargo nextest run --workspace`, `cargo fmt --all`, `cargo clippy -p <crate> --all-targets -- -D warnings`. Run clippy once before committing (not while iterating); run long checks one at a time.
 
 ## Skills

@@ -5,6 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
+import { asciiSourcePlugin } from "./scripts/ascii-source.ts";
+import { linkedSourceMapsPlugin } from "./scripts/linked-source-maps.ts";
 
 const host = process.env.TAURI_DEV_HOST;
 const webServer = process.env.OPENIDEA_WEB_SERVER;
@@ -81,7 +83,7 @@ function iconsPlugin(eager: boolean): Plugin {
     "openidea/projects/",
   ];
   const coreFiles = new Set(["expui/fileTypes/text.svg", "expui/fileTypes/unknown.svg"]);
-  let cached: { core: string; rest: string } | null = null;
+  let cached: { core: string; restIndex: string; restFolders: Map<string, string> } | null = null;
 
   const buildModules = () => {
     if (cached) return cached;
@@ -93,7 +95,7 @@ function iconsPlugin(eager: boolean): Plugin {
     for (const [dir, prefix] of svgRoots) collectSvgFiles(dir, prefix, all);
 
     const coreIcons: Record<string, string> = {};
-    const restIcons: Record<string, string> = {};
+    const restByFolder = new Map<string, Record<string, string>>();
     for (const [key, raw] of all) {
       const relWithPrefix = key.slice("./".length);
       const rel = key.startsWith("./expui/") ? key.slice("./expui/".length) : relWithPrefix;
@@ -106,11 +108,31 @@ function iconsPlugin(eager: boolean): Plugin {
         }
       }
       const inCore = eager || core.some((prefix) => relWithPrefix.startsWith(prefix)) || coreFiles.has(relWithPrefix);
-      (inCore ? coreIcons : restIcons)[key] = minifySvg(raw);
+      const minified = minifySvg(raw);
+      if (inCore) {
+        coreIcons[key] = minified;
+      } else {
+        const folder = relWithPrefix.slice(0, relWithPrefix.lastIndexOf("/"));
+        let bucket = restByFolder.get(folder);
+        if (!bucket) {
+          bucket = {};
+          restByFolder.set(folder, bucket);
+        }
+        bucket[key] = minified;
+      }
+    }
+    const folders = [...restByFolder.keys()].sort();
+    const restEntries = folders.map(
+      (folder) => `${JSON.stringify(folder)}: () => import(${JSON.stringify(`${VIRTUAL_ICONS_REST}/${folder}`)})`,
+    );
+    const restFolders = new Map<string, string>();
+    for (const [folder, icons] of restByFolder) {
+      restFolders.set(folder, `export default ${JSON.stringify(icons)};`);
     }
     cached = {
       core: `export default ${JSON.stringify(coreIcons)};`,
-      rest: `export default ${JSON.stringify(restIcons)};`,
+      restIndex: `export default { ${restEntries.join(", ")} };`,
+      restFolders,
     };
     return cached;
   };
@@ -119,13 +141,19 @@ function iconsPlugin(eager: boolean): Plugin {
     name: "openidea:icons",
     resolveId(id) {
       if (id === VIRTUAL_ICONS_CORE) return RESOLVED_ICONS_CORE;
-      if (id === VIRTUAL_ICONS_REST) return RESOLVED_ICONS_REST;
+      if (id === VIRTUAL_ICONS_REST || id.startsWith(`${VIRTUAL_ICONS_REST}/`)) return `\0${id}`;
       return null;
     },
     handleHotUpdate(ctx) {
       if (ctx.file === iconsFile || (ctx.file.startsWith(`${uiDir}${path.sep}`) && ctx.file.endsWith(".svg"))) {
+        const prev = cached;
         cached = null;
-        const invalidated = [RESOLVED_ICONS_CORE, RESOLVED_ICONS_REST]
+        const ids = [
+          RESOLVED_ICONS_CORE,
+          RESOLVED_ICONS_REST,
+          ...(prev ? [...prev.restFolders.keys()].map((f) => `${RESOLVED_ICONS_REST}/${f}`) : []),
+        ];
+        const invalidated = ids
           .map((id) => ctx.server.moduleGraph.getModuleById(id))
           .filter((mod) => mod !== undefined);
         if (invalidated.length > 0) return [...invalidated, ...ctx.modules];
@@ -133,7 +161,11 @@ function iconsPlugin(eager: boolean): Plugin {
     },
     load(id) {
       if (id === RESOLVED_ICONS_CORE) return buildModules().core;
-      if (id === RESOLVED_ICONS_REST) return buildModules().rest;
+      if (id === RESOLVED_ICONS_REST) return buildModules().restIndex;
+      if (id.startsWith(`${RESOLVED_ICONS_REST}/`)) {
+        const folder = id.slice(RESOLVED_ICONS_REST.length + 1);
+        return buildModules().restFolders.get(folder) ?? "export default {};";
+      }
       return null;
     },
   };
@@ -214,7 +246,13 @@ export default defineConfig(({ mode }) => ({
         : "width=device-width, initial-scale=1.0",
     ),
   },
-  plugins: [iconsPlugin(mode !== "production" && mode !== "perf"), react(), mdxGuestBundlePlugin()],
+  plugins: [
+    iconsPlugin(mode !== "production" && mode !== "perf"),
+    react(),
+    mdxGuestBundlePlugin(),
+    asciiSourcePlugin(),
+    linkedSourceMapsPlugin(),
+  ],
   resolve: {
     alias: [
       { find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },
@@ -267,6 +305,9 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     target: "safari15.4",
+    // Preloading adds a `<link>` for every chunk a dynamic import needs, about 800 while the
+    // features start. The files are local, so it saves nothing. Styles still load with their chunk.
+    modulePreload: false,
     // No source maps in the shipped bundle: Tauri embeds every file in `dist/`,
     // and the maps added ~17 MB (brotli-compressed) to the app for no runtime benefit.
     sourcemap: false,

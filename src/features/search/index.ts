@@ -23,11 +23,7 @@ import {
   registerToolWindow,
   searchCategories,
 } from "@/workbench/contributions";
-const BookmarkPopupsOverlay = lazyWhen(
-  () => useBookmarkPopups((s) => Boolean(s.chooser || s.list || s.editing || s.naming)),
-  () => import("./bookmarks/BookmarkPopups").then((m) => m.BookmarkPopupsOverlay),
-);
-import { bookmarkGutter } from "./bookmarks/gutter";
+import { bookmarkGutter, followClosedBookmarks } from "./bookmarks/gutter";
 import {
   fileBookmarksInList,
   bookmarkByMnemonic,
@@ -68,6 +64,12 @@ import { cycleSwitcher, hideRecentPopup, showRecentPopup, useRecentPopup } from 
 import { useFileStructurePopup } from "./structure/popupStore";
 import { useOutline, useStructureHeaderMenu, useStructureOptions } from "./structure/store";
 import { tx } from "@/platform/i18n";
+
+const BookmarkPopupsOverlay = lazyWhen(
+  () => useBookmarkPopups((s) => !!(s.chooser || s.list || s.editing || s.naming)),
+  () => import("./bookmarks/BookmarkPopups").then((m) => m.BookmarkPopupsOverlay),
+  { prefetch: true },
+);
 
 const MAX_QUERY = 200;
 
@@ -213,6 +215,7 @@ export function activate(): void | (() => void) {
   registerCategoryActions();
 
   const disposers: Array<() => void> = [
+    followClosedBookmarks(),
     onSearchCategoriesChanged(registerCategoryActions),
     installTracking(),
     provideFindResults(openEditorResults),
@@ -227,17 +230,23 @@ export function activate(): void | (() => void) {
     }),
     registerOverlay({
       id: "search.recent",
-      component: lazyWhen(useRecentOpen, () => import("./recent/RecentPopups").then((m) => m.RecentPopupsOverlay)),
+      component: lazyWhen(useRecentOpen, () => import("./recent/RecentPopups").then((m) => m.RecentPopupsOverlay), {
+        prefetch: true,
+      }),
     }),
     registerOverlay({
       id: "search.findInFiles",
-      component: lazyWhen(useFindOpen, () => import("./find/FindInFiles").then((m) => m.FindInFilesOverlay)),
+      component: lazyWhen(useFindOpen, () => import("./find/FindInFiles").then((m) => m.FindInFilesOverlay), {
+        prefetch: true,
+      }),
     }),
     registerOverlay({ id: "search.scopes", component: ScopesDialogOverlay }),
     registerOverlay({
       id: "search.fileStructure",
-      component: lazyWhen(useFileStructureOpen, () =>
-        import("./structure/StructureView").then((m) => m.FileStructureOverlay),
+      component: lazyWhen(
+        useFileStructureOpen,
+        () => import("./structure/StructureView").then((m) => m.FileStructureOverlay),
+        { prefetch: true },
       ),
     }),
     registerOverlay({ id: "search.bookmarks", component: BookmarkPopupsOverlay }),
