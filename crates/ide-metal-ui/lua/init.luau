@@ -20,6 +20,7 @@ local Todo = require("features/todo")
 local LspInspector = require("features/lsp_inspector")
 local Notebook = require("features/notebook")
 local Languages = require("features/languages")
+local Vim = require("features/vim")
 
 -- Persistent state across hot-reloads
 STATE.wb = STATE.wb or {}
@@ -41,6 +42,9 @@ STATE.todo = STATE.todo or {}
 STATE.lsp_inspector = STATE.lsp_inspector or {}
 STATE.notebooks = STATE.notebooks or {}
 STATE.languages = STATE.languages or {}
+STATE.vim = STATE.vim or { enabled = false, mode = "normal" }
+STATE.scratch_count = STATE.scratch_count or 0
+STATE.macro = STATE.macro or { recording = false, events = {} }
 STATE.editor_views = STATE.editor_views or {}
 STATE.open_buf_ids = STATE.open_buf_ids or {}
 STATE.doc_ids = STATE.doc_ids or {}
@@ -362,6 +366,37 @@ local function run_action(action_id, payload)
         Shell.open_aux_window("new-project")
     elseif action_id == "deploy.open" then
         Shell.open_aux_window("deployment")
+    elseif action_id == "vim.toggle" then
+        Vim.toggle(STATE.vim)
+    elseif action_id == "scratch.new" then
+        STATE.scratch_count = (STATE.scratch_count or 0) + 1
+        local sid = "scratch://" .. tostring(STATE.scratch_count) .. ".txt"
+        local title = "scratch_" .. tostring(STATE.scratch_count) .. ".txt"
+        ide.ed_open(sid, title, "")
+        table.insert(STATE.open_buf_ids, sid)
+        STATE.editor_views[sid] = { scroll_y = 0, scroll_x = 0, find_open = false, find_input = { value = "", focused = false } }
+        ide.wb_open_tab({ id = sid, path = sid, title = title, kind = "code" })
+    elseif action_id == "macro.toggleRecord" then
+        STATE.macro.recording = not STATE.macro.recording
+        if STATE.macro.recording then
+            STATE.macro.events = {}
+            ide.wb_notify("info", "Macro", "Recording macro...")
+        else
+            ide.wb_notify("info", "Macro", "Recorded " .. tostring(#STATE.macro.events) .. " keystrokes")
+        end
+    elseif action_id == "macro.play" then
+        local id = active_buf_id()
+        if id and #STATE.macro.events > 0 then
+            for _, mev in ipairs(STATE.macro.events) do
+                if mev.key_code == 36 then
+                    ide.ed_newline(id)
+                elseif mev.key_code == 51 then
+                    ide.ed_backspace(id)
+                elseif mev.text and #mev.text > 0 then
+                    ide.ed_insert(id, mev.text)
+                end
+            end
+        end
     elseif action_id == "welcome.toggle" then
         STATE.welcome.open = not STATE.welcome.open
     elseif action_id == "welcome.close" then
@@ -422,6 +457,10 @@ if not STATE.initialized then
         { id = "remote.connect", title = "Connect to Remote Host...", category = "Remote" },
         { id = "project.newProject", title = "New Project from Template...", category = "File" },
         { id = "deploy.open", title = "Deployment Sync & Upload...", category = "Tools" },
+        { id = "vim.toggle", title = "Toggle IdeaVim Modal Editing", category = "Editor" },
+        { id = "scratch.new", title = "New Scratch Buffer", category = "File" },
+        { id = "macro.toggleRecord", title = "Start / Stop Macro Recording", category = "Edit" },
+        { id = "macro.play", title = "Play Last Recorded Macro", category = "Edit" },
         { id = "welcome.toggle", title = "Toggle Welcome Screen", category = "View" },
         { id = "project.trustPrompt", title = "Manage Project Trust...", category = "Security" },
         { id = "toolwindow.agents.toggle", title = "Toggle AI Agents", category = "AI" },
@@ -681,6 +720,12 @@ function on_event(ev)
                 vs.hover = nil
                 return
             end
+            if Vim.handle_key(STATE.vim, id, ev) then
+                return
+            end
+            if STATE.macro.recording then
+                table.insert(STATE.macro.events, { key_code = ev.key_code, text = ev.text })
+            end
             if ev.key_code == 36 then -- Enter
                 ide.ed_newline(id)
             elseif ev.key_code == 48 then -- Tab
@@ -723,7 +768,8 @@ function render(ctx)
             })
             ide.wb_set_status_widget({
                 id = "lang",
-                text = info.language .. "  ·  " .. info.line_ending:upper() .. "  ·  UTF-8",
+                text = (STATE.vim.enabled and ("VIM:" .. STATE.vim.mode:upper() .. "  ·  ") or "")
+                    .. info.language .. "  ·  " .. info.line_ending:upper() .. "  ·  UTF-8",
                 align_right = true,
                 priority = 20,
             })

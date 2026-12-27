@@ -189,6 +189,14 @@ impl IconAtlas {
 }
 
 fn discover_ui_asset_root() -> Option<PathBuf> {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let bundled = dir.join("../Resources/icons");
+        if bundled.join("expui").is_dir() {
+            return Some(bundled);
+        }
+    }
     let manifest_ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/ui");
     if manifest_ui.join("expui").is_dir() {
         return Some(manifest_ui);

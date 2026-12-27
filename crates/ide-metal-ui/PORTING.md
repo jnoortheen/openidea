@@ -23,7 +23,7 @@ Legend: `[x]` done · `[~]` partial (needs full parity / wiring / bug fixes) · 
   - [x] Borders (`ide.rect_stroke`), lines (`ide.line`), and diagnostic squiggly underlines (`ide.squiggle`)
   - [x] Cursor shapes (`ide.set_cursor`: arrow, ibeam, pointer, resize_ew, resize_ns)
   - [~] SVG / vector icon rasterization & RGBA8 texture atlas (`src/macos/icon_atlas.rs`, `ide.icon`, `ide.register_svg`) — _`ide.icon` works; `ide.register_svg` unused & doesn't invalidate cache; SVG parser ignores `<g>` inheritance, `transform`, `style`, gradients; no eviction; repo-relative asset discovery_
-  - [~] Image / bitmap texture rendering (`src/macos/image_cache.rs`, `ide.image`, `ide.image_size`) — _works, but unbounded cache and sync `fs::metadata` on UI thread per frame_
+  - [x] Image / bitmap texture rendering (`src/macos/image_cache.rs`, `ide.image`, `ide.image_size`) — _32 MB / 24-entry LRU cache with 2s mtime throttle_
   - [~] Demand-driven animation / caret-blink timer (`ide.now_ms`, `ide.request_frame(delay_ms?)`) — _implemented in Rust, never called in `lua/`; single `AtomicBool` drops shorter delays while a longer timer is pending_
 - [~] **AppKit & OS Integration**
   - [~] Full mouse events: `mouse_move`, `mouse_up`, `click_count`, modifier flags — _no `right_mouse_down` event (`MouseDown { button: 1 }` is ignored in `lua/init.luau`); `MouseMove`/`MouseDrag` lack modifiers; 40px titlebar drag zone hardcoded on all `MetalView`s_
@@ -108,7 +108,7 @@ Legend: `[x]` done · `[~]` partial (needs full parity / wiring / bug fixes) · 
 - [~] **`settings`** (`lua/workbench/aux_window.luau`): _live category search filter; `appearance` (dark/light, `en`/`zh`, zoom) persists & propagates live; `editor` checkboxes persist; `tools` (MCP status & tools) and `plugins` (installed list & enable/disable toggle) wired to server; keymap still static_
 - [~] **`welcome`** (`lua/features/welcome.luau`): _lists `recent_projects()` and switches projects via `open_project` on click; Clone/Remote/Open folder wizard remaining_
 - [~] **`project-trust`** (`lua/features/project_trust.luau`): _syncs `projectTrusted` context key on startup and persists trust decisions; Safe Mode enforcement & server trust RPCs remaining_
-- [x] **`app`** (`src/main.rs` + `src/macos/mod.rs`): CLI flags (`--project`, `--server`, `--ssh`, `--ui`, `--attach`, `--headless`, `--gen-bindings`), AppKit lifecycle & multi-window host
+- [x] **`app`** (`src/main.rs` + `src/macos/mod.rs` + `scripts/bundle-metal-app.sh`): CLI flags (`--project`, `--server`, `--ssh`, `--ui`, `--attach`, `--headless`, `--gen-bindings`), AppKit lifecycle, multi-window host, and standalone macOS `.app` bundle resource discovery
 
 ---
 
@@ -130,7 +130,7 @@ Legend: `[x]` done · `[~]` partial (needs full parity / wiring / bug fixes) · 
 
 ## Phase 7 — Tier 3 Productivity, Diagnostics & Specialized Tools
 
-- [ ] **`vim`** (18 files / 2.7k LOC) — IdeaVim modal editing
+- [~] **`vim`** (`lua/features/vim.luau`) — _IdeaVim modal editing (Normal/Insert/Visual, `h/j/k/l`, `0/$`, `gg/G`, `i/a/o`, `dd/yy/x/p/u`, status bar mode indicator); word motions & ex-commands remaining_
 - [~] **`notebook`** (`lua/features/notebook.luau`) — _Jupyter `.ipynb` tab viewer & cell runner wired to `notebook_open`, `notebook_execute`, `notebook_interrupt`, `notebook_restart`, `notebook_save`; inline cell editing & rich outputs remaining_
 - [ ] **`analysis`** (14 files / 3.7k LOC) — Code analysis, dependency matrix, structural inspect, metrics
 - [ ] **`tools`** (18 files / 4.1k LOC) — External Tools, File Watchers, SDK/Tool downloads manager
@@ -140,8 +140,8 @@ Legend: `[x]` done · `[~]` partial (needs full parity / wiring / bug fixes) · 
 - [~] **`perf`** (`lua/features/lsp_inspector.luau`) — _runtime status & open-buffer HUD in LSP & Perf tool window; FPS/memory profiler graph remaining_
 - [ ] **`color-preview`** (9 files / 1.4k LOC) — Inline color swatches & color picker integration
 - [ ] **`logcat`** (9 files / 1.3k LOC) — Android Logcat viewer
-- [ ] **`scratch`** (6 files / 0.7k LOC) — Scratch files & scratch buffers
-- [ ] **`macros`** (5 files / 0.7k LOC) — Record/play/save editor macros
+- [~] **`scratch`** (`lua/init.luau` `scratch.new`) — _in-memory scratch buffers wired via Command Palette; persistent scratch file directory remaining_
+- [~] **`macros`** (`lua/init.luau` `macro.toggleRecord` / `macro.play`) — _editor keystroke macro recording & replay wired; named macro persistence remaining_
 - [ ] **`run-anything`** (4 files / 0.5k LOC) — Double-Ctrl Run Anything launcher
 - [~] **`dependencies`** (`lua/features/languages.luau`) — _Dependencies tab wired to `dependency_versions`; upgrade actions remaining_
 - [ ] **`libraries`** (2 files / 0.5k LOC) — External Libraries / SDK source browsing

@@ -56,6 +56,14 @@ impl I18nCatalog {
 }
 
 fn discover_locales_dir() -> Option<PathBuf> {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let bundled = dir.join("../Resources/locales");
+        if bundled.is_dir() {
+            return Some(bundled);
+        }
+    }
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/platform/locales/text");
     if manifest_dir.is_dir() {
         return Some(manifest_dir);

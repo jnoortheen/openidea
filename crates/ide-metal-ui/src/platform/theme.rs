@@ -167,6 +167,14 @@ impl ThemeStore {
 }
 
 fn discover_tokens_css() -> Option<PathBuf> {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let bundled = dir.join("../Resources/tokens.css");
+        if bundled.is_file() {
+            return Some(bundled);
+        }
+    }
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/styles/tokens.css");
     if manifest.is_file() {
         return Some(manifest);

@@ -34,7 +34,11 @@ fn parse_args() -> Args {
     let mut ssh = None;
     let mut remote_bin = "openidea-server".to_owned();
     let mut project = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let mut ui_script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lua/init.luau");
+    let mut ui_script = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.join("../Resources/lua/init.luau")))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lua/init.luau"));
     let mut attach = false;
     let mut headless = false;
     let mut gen_bindings = None;

@@ -199,10 +199,18 @@ impl ServerClient {
     }
 }
 
-/// Resolves the `openidea-server` binary path from explicit CLI arg, env var, or local Cargo target dirs.
+/// Resolves the `openidea-server` binary path from explicit CLI arg, bundled sidecar, env var, or Cargo target dirs.
 pub fn discover_server_binary(explicit: Option<&Path>) -> Option<PathBuf> {
     if let Some(path) = explicit {
         return path.exists().then(|| path.to_path_buf());
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let sidecar = dir.join("openidea-server");
+        if sidecar.exists() {
+            return Some(sidecar);
+        }
     }
     if let Ok(env_path) = std::env::var("OPENIDEA_SERVER_BINARY") {
         let p = PathBuf::from(env_path);
@@ -210,6 +218,6 @@ pub fn discover_server_binary(explicit: Option<&Path>) -> Option<PathBuf> {
             return Some(p);
         }
     }
-    let candidates = [PathBuf::from("target/debug/openidea-server"), PathBuf::from("target/release/openidea-server")];
+    let candidates = [PathBuf::from("target/release/openidea-server"), PathBuf::from("target/debug/openidea-server")];
     candidates.into_iter().find(|p| p.exists())
 }
