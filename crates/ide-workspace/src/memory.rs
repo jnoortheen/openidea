@@ -706,6 +706,18 @@ pub unsafe fn webkit_process_ids(webview: *mut std::ffi::c_void) -> WebKitPids {
     unsafe { imp::webkit_process_ids(webview) }
 }
 
+/// Asks a `WKWebView`'s process pool to collect JavaScript garbage so freed
+/// large editor buffers can be returned to the OS. Returns `true` when the
+/// running WebKit implemented the selector.
+///
+/// # Safety
+/// `webview` must be a live `WKWebView*`, and this must run on the main thread.
+#[cfg(target_os = "macos")]
+pub unsafe fn webkit_collect_garbage(webview: *mut std::ffi::c_void) -> bool {
+    // SAFETY: forwarded from the caller.
+    unsafe { imp::webkit_collect_garbage(webview) }
+}
+
 /// Fallback when the WebView cannot be asked: WebKit helpers whose
 /// "responsible process" is us. Only meaningful when we are our own
 /// responsible process (a bundled app), not under a terminal in `tauri dev`.
@@ -924,6 +936,46 @@ mod imp {
             web_content: query(c"_webProcessIdentifier"),
             gpu: query(c"_gpuProcessIdentifier"),
             networking: query(c"_networkProcessIdentifier"),
+        }
+    }
+
+    pub unsafe fn webkit_collect_garbage(webview: *mut c_void) -> bool {
+        if webview.is_null() {
+            return false;
+        }
+        type Responds = unsafe extern "C" fn(*mut c_void, *const c_void, *const c_void) -> bool;
+        type GetObj = unsafe extern "C" fn(*mut c_void, *const c_void) -> *mut c_void;
+        type CallVoid = unsafe extern "C" fn(*mut c_void, *const c_void);
+        // SAFETY: objc_msgSend must be called through a cast matching the selector's signature.
+        let responds: Responds = unsafe { std::mem::transmute(objc_msgSend as unsafe extern "C" fn()) };
+        let get_obj: GetObj = unsafe { std::mem::transmute(objc_msgSend as unsafe extern "C" fn()) };
+        let call_void: CallVoid = unsafe { std::mem::transmute(objc_msgSend as unsafe extern "C" fn()) };
+        // SAFETY: NUL-terminated selector names; `webview` is a live object (caller contract)
+        // and each selector is checked with `respondsToSelector:` before sending.
+        unsafe {
+            let responds_sel = sel_registerName(c"respondsToSelector:".as_ptr());
+            let config_sel = sel_registerName(c"configuration".as_ptr());
+            if !responds(webview, responds_sel, config_sel) {
+                return false;
+            }
+            let config = get_obj(webview, config_sel);
+            if config.is_null() {
+                return false;
+            }
+            let pool_sel = sel_registerName(c"processPool".as_ptr());
+            if !responds(config, responds_sel, pool_sel) {
+                return false;
+            }
+            let pool = get_obj(config, pool_sel);
+            if pool.is_null() {
+                return false;
+            }
+            let gc_sel = sel_registerName(c"_garbageCollectJavaScriptObjectsForTesting".as_ptr());
+            if !responds(pool, responds_sel, gc_sel) {
+                return false;
+            }
+            call_void(pool, gc_sel);
+            true
         }
     }
 }
@@ -1476,5 +1528,12 @@ mod tests {
         buf.extend_from_slice(b"/opt/bin/node\0\0\0/opt/bin/node\0/work/script.js\0ENV=1\0");
         assert_eq!(parse_procargs2(&buf), Some(vec!["/opt/bin/node".into(), "/work/script.js".into()]));
         assert_eq!(parse_procargs2(&[0, 0]), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn webkit_collect_garbage_handles_null() {
+        // SAFETY: null pointer is handled explicitly.
+        assert!(!unsafe { webkit_collect_garbage(std::ptr::null_mut()) });
     }
 }

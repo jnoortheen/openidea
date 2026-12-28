@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ChangeSet, Text } from "@codemirror/state";
 import type { IdeError, TextChange } from "@/platform/ipc";
-import { DocSync, toTextChanges } from "./DocSync";
+import { DocSync, textFromString, toTextChanges } from "./DocSync";
 import { minimalChanges } from "./diff";
 
 function apply(text: string, changes: TextChange[]) {
@@ -553,5 +553,31 @@ describe("minimalChanges", () => {
 
   it("rebuilds text across astral characters", () => {
     expect(apply("a😀b\n😁c", minimalChanges("a😀b\n😁c", "a😁b\n😀c"))).toBe("a😁b\n😀c");
+  });
+});
+
+describe("memory release", () => {
+  it("builds large strings in chunks matching Text.of", () => {
+    const line = "0123456789abcdef0123456789abcdef\n";
+    const large = line.repeat(20_000) + "tail";
+    const chunked = textFromString(large);
+    expect(chunked.length).toBe(large.length);
+    expect(chunked.lines).toBe(20_001);
+    expect(chunked.sliceString(0, line.length)).toBe(line);
+    expect(chunked.sliceString(large.length - 4)).toBe("tail");
+    expect(textFromString("a".repeat(600_000)).length).toBe(600_000);
+    expect(textFromString("\n".repeat(600_000)).lines).toBe(600_001);
+  });
+
+  it("drops retained document text when disposed", () => {
+    const { sync, type } = setup("hello world\nsecond line");
+    type(0, 0, "prefix ");
+    expect(sync.confirmed.length).toBeGreaterThan(0);
+    expect(sync.localText.length).toBeGreaterThan(0);
+    sync.dispose();
+    expect(sync.confirmed.length).toBe(0);
+    expect(sync.localText.length).toBe(0);
+    expect(sync.buffer).toBeNull();
+    expect(sync.inflight).toBeNull();
   });
 });

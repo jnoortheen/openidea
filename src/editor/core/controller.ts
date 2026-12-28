@@ -726,6 +726,7 @@ export class EditorController implements SlotHost {
       if (!live.has(id)) {
         this.slots.delete(id);
         if (this.lastTextTabId === id) this.lastTextTabId = null;
+        if (this.pinnedNavCaret?.slot === slot) this.pinnedNavCaret = null;
         if (this.activeSlot === slot) this.setActiveSlot(null);
         // Remember the view state of a file that loses its last tab, so
         // reopening it can come back where it was (IDEA's editor history).

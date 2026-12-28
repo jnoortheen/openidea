@@ -106,6 +106,9 @@ const rewritesIndents = (tr: Transaction) =>
 const KEPT_VIEWS = 8;
 const keptSlots: EditorSlot[] = [];
 
+/** Empty state swapped into disposed slots and views so no large document text stays pinned in memory. */
+const EMPTY_STATE = EditorState.create();
+
 /**
  * Holds the visible tabs' tooltip layers. A layer added to `document.body` itself on every
  * tab switch would change which element is the body's last child, and Chromium then
@@ -387,7 +390,7 @@ export class EditorSlot {
     this.view = null;
     this.zoomVersion = fontZoomVersion();
     this.kept = view;
-    if (!keep) return this.release();
+    if (!keep || this.model.ctx().large) return this.release();
     view.dom.remove();
     this.tooltipLayer?.remove();
     keptSlots.push(this);
@@ -419,10 +422,33 @@ export class EditorSlot {
   dispose() {
     if (this.disposed) return;
     this.detachHistory();
-    this.unmount(false);
-    this.release();
+    const view = this.view ?? this.kept;
+    if (this.view) {
+      this.restoreTransient(this.view);
+      if (this.handle) _removeEditor(this.handle);
+      this.handle = null;
+      this.view = null;
+    } else if (this.kept) {
+      this.restoreTransient(this.kept);
+      this.kept = null;
+      const i = keptSlots.indexOf(this);
+      if (i >= 0) keptSlots.splice(i, 1);
+    }
+    // Preserve state long enough for `removeSlot` to hand undo history to any remaining attached views.
+    if (view && this.model.attachments.size > 0) this.stored = view.state;
     this.disposed = true;
     this.model.removeSlot(this);
+    if (view) {
+      // Clear the view's state before destroying it so any detached DOM / tile reference cannot retain a large document.
+      view.setState(EMPTY_STATE);
+      view.destroy();
+    }
+    this.tooltipLayer?.remove();
+    this.stored = EMPTY_STATE;
+    this.scroll = null;
+    this.pendingReveal = null;
+    this.listeners.clear();
+    this.contributions.clear();
   }
 
   focus() {

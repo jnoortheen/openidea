@@ -512,6 +512,7 @@ export function FindPanel({ target, version, replace, seq, onFocus, onReplaceSho
       if (target.isOpen()) return;
       target.view()?.dispatch({ effects: [setFindOpen.of(false)] });
       useFindSessions.setState({ [target.id]: undefined });
+      openSelections.delete(target.id);
       tabTargets.delete(target.id);
     },
     [target],

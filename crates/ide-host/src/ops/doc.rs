@@ -21,7 +21,7 @@ pub async fn doc_open(host: &Host, window: &str, path: PathBuf) -> IdeResult<Doc
     .await
 }
 
-#[command(trust = always)]
+#[command(trust = always, desktop_body = async)]
 pub async fn doc_close(host: &Host, window: &str, doc: DocId) -> IdeResult<()> {
     let project = host.project(window)?;
     blocking(move || {

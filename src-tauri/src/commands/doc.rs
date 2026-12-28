@@ -16,3 +16,13 @@ pub(crate) async fn doc_edit(window: Window, doc: DocId, base_version: u32, chan
     }
     Ok(version)
 }
+
+/// Closes the backend document and schedules WebView garbage collection so
+/// memory from large closed files is reclaimed once a burst of closes settles.
+pub(crate) async fn doc_close(window: Window, doc: DocId) -> IdeResult<()> {
+    let host = window.state::<AppState>().host.clone();
+    let label = window.label().to_owned();
+    ide_host::ops::doc::doc_close(&host, &label, doc).await?;
+    super::perf::collect_webview_garbage_soon(window.app_handle());
+    Ok(())
+}

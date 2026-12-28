@@ -2,14 +2,7 @@
  * One DocModel per open backend document (shared by every tab / split
  * showing the file) and the manager that opens, saves and closes them.
  */
-import {
-  ChangeSet,
-  Transaction,
-  type Annotation,
-  type EditorState,
-  type StateEffect,
-  type Text,
-} from "@codemirror/state";
+import { ChangeSet, Text, Transaction, type Annotation, type EditorState, type StateEffect } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import type { LanguageDescription, LanguageSupport } from "@codemirror/language";
@@ -1221,6 +1214,11 @@ export class DocModel {
     this.closed = true;
     clearTimeout(this.refreshTimer);
     clearTimeout(this.highlightsRetryTimer);
+    this.highlights = null;
+    this.scriptRanges = null;
+    this.resultsText = Text.empty;
+    this.modified.clear();
+    this.lastFocused = null;
     this.sync.dispose();
   }
 }

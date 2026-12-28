@@ -10,7 +10,7 @@ use ide_workspace::memory::{self, CpuSampler, MemoryCategory, MemoryRoot, Proces
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::sync::{LazyLock, Mutex};
-use tauri::{AppHandle, State, Window};
+use tauri::{AppHandle, Manager, State, Window};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -187,7 +187,6 @@ fn webview_detail(label: &str, remote: Option<(&str, &str)>, local: Option<&std:
 async fn webview_processes(app: &AppHandle, state: &AppState) -> Vec<MemoryRoot> {
     use std::collections::BTreeMap;
     use std::time::Duration;
-    use tauri::Manager;
     let mut pending = Vec::new();
     for (label, w) in app.webview_windows() {
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -239,6 +238,48 @@ async fn webview_processes(_app: &AppHandle, _state: &AppState) -> Vec<MemoryRoo
     Vec::new()
 }
 
+/// Triggers WebKit JS garbage collection on `label`'s webview so freed large
+/// document buffers can be returned to the OS.
+#[cfg(target_os = "macos")]
+pub(crate) fn collect_webview_garbage(app: &AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.with_webview(|view| {
+            // SAFETY: runs on the main thread with the live WKWebView.
+            unsafe {
+                memory::webkit_collect_garbage(view.inner());
+            }
+        });
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn collect_webview_garbage(_app: &AppHandle, _label: &str) {}
+
+/// Like [`collect_webview_garbage`], debounced 2 s so closing a batch of tabs
+/// triggers a single collection across open webviews after the frontend drops its references.
+pub(crate) fn collect_webview_garbage_soon(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::time::Duration;
+        static TICKET: AtomicU64 = AtomicU64::new(0);
+        let ticket = TICKET.fetch_add(1, Ordering::Relaxed) + 1;
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            if TICKET.load(Ordering::Relaxed) == ticket {
+                for label in app.webview_windows().keys() {
+                    collect_webview_garbage(&app, label);
+                }
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ClearCachesResult {
@@ -265,6 +306,7 @@ pub async fn end_process(pid: u32) -> IdeResult<bool> {
 #[specta::specta]
 pub async fn clear_caches(window: Window, state: State<'_, AppState>) -> IdeResult<ClearCachesResult> {
     let project = state.project(window.label()).ok();
+    collect_webview_garbage(window.app_handle(), window.label());
     blocking(move || {
         let rss_before_bytes = own_footprint();
         let mut syntax_trees = 0;

@@ -194,4 +194,32 @@ describe("a hidden tab's kept view", () => {
     expect(rebuilt.state.doc.toString()).toBe("alpha\nbeta\ngamma\n");
     expect(rebuilt.state.selection.main).toMatchObject({ anchor: 6, head: 10 });
   });
+
+  it("clears view and slot document state on dispose so closed editors do not retain large text", async () => {
+    const { model, slot } = await open("/p/big.txt", "line\n".repeat(1000));
+    const view = slot.mount(document.body);
+    expect(view.state.doc.length).toBe(5000);
+
+    slot.dispose();
+    await settle();
+
+    expect(view.state.doc.length).toBe(0);
+    expect(slot.currentState().doc.length).toBe(0);
+    expect(model.closed).toBe(true);
+    expect(model.sync.localText.length).toBe(0);
+    expect(model.sync.confirmed.length).toBe(0);
+  });
+
+  it("does not keep detached views for large files when switching tabs", async () => {
+    const big = "x".repeat(5 * 1024 * 1024 + 1);
+    const { model, slot } = await open("/p/huge.txt", big);
+    expect(model.ctx().large).toBe(true);
+    const view = slot.mount(document.body);
+    slot.unmount();
+
+    expect(releaseKeptViews()).toBe(0);
+    const rebuilt = slot.mount(document.body);
+    expect(rebuilt).not.toBe(view);
+    expect(rebuilt.state.doc.length).toBe(big.length);
+  });
 });

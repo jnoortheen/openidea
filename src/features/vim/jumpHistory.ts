@@ -40,6 +40,15 @@ export function vimJumpHistory(later: (run: () => void) => void): Extension {
         destroy() {
           cm?.off("openidea-vim-jump", record);
           cm?.off("openidea-vim-jump-walk", walk);
+          // Detach bookmarks held by Vim's global jumpList so disposed editors'
+          // cleared states are never queried by later jumps.
+          const marks = (cm as { marks?: Record<number, { offset: number | null; clear(): void }> } | null)?.marks;
+          if (marks) {
+            for (const mark of Object.values(marks)) {
+              mark.offset = null;
+              mark.clear();
+            }
+          }
         },
       };
     }),
