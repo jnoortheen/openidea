@@ -25,6 +25,7 @@ Rust + Tauri 2 desktop IDE. Default theme: Islands Light (`src/styles/tokens.css
 - **WebKit regex:** no lookbehind in frontend regexes (`src/platform/webkitCompatibility.test.ts`).
 - **Comments:** sparse and purposeful; match surrounding style.
 - **GUI checks:** prefer Tauri MCP over Computer Use.
+- **Issues:** include version info (`About OpenIDEA → Copy Info` block, or `package.json` version + `git rev-parse HEAD` for local builds) and OS; note whether bugs reproduce on the latest release.
 
 ## Commands & pitfalls
 
