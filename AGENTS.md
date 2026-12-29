@@ -11,7 +11,7 @@ Rust + Tauri 2 desktop IDE. Default theme: Islands Light (`src/styles/tokens.css
 - `src/workbench/contributions.ts` — extension points and cross-feature services.
 - `src/ui/` — design-system primitives. `src/features/<name>/` — registered via `activate()` in `src/features/index.ts`.
 - `crates/ide-host` — `openidea-server` (remote dev) and `openidea-plugin` CLI.
-- `languages/<id>.toml`, `wit/`, `plugins/`, `java/`, `e2e/`, `evals/`, `fixtures/`, `docs/`.
+- `languages/<id>.toml`, `wit/`, `plugins/`, `java/`, `e2e/`, `fixtures/`, `docs/`.
 
 ## Non-obvious conventions
 
@@ -41,4 +41,4 @@ Detailed workflows live in `.agents/skills/`:
 - `pr` — PR scope, CI checks, evidence matrix, UX consistency review, and template.
 - `verify` — build, launch, and drive the app via Tauri MCP for runtime/screenshot evidence.
 - `worktrees` — parallel git worktrees, dynamic MCP bridge ports, separate `target/` dirs.
-- `workflows` — dogfood builds, `language_smoke`, `pnpm smoke`, `pnpm perf`, `pnpm eval`, releases.
+- `workflows` — dogfood builds, `language_smoke`, `pnpm smoke`, `pnpm perf`, releases.
